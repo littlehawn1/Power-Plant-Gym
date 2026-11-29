@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.9.3";
+const APP_VERSION = "0.9.4";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -842,7 +842,7 @@ function setRowHTML(ei, si, it, e, x, prev, workIdx, fields, lab) {
   const bandSel = () => { const el = `<select class="bandsel" data-f="band" data-e="${ei}" data-s="${si}" aria-label="Band colour"><option value="">Band…</option>${bandList().map((b) => `<option ${x.band === b ? "selected" : ""}>${esc(b)}</option>`).join("")}${x.band && !bandList().includes(x.band) ? `<option selected>${esc(x.band)}</option>` : ""}</select>`; return lab ? `<label class="cellcap"><span class="cap">band</span>${el}</label>` : el; };
   if (fields) cells = fields.map((f) => f === "w" && isBand(e.kind) ? bandSel() : f === "w" ? (isBW(e.kind) ? inp("w", x.w > 0 ? fmt(x.w) : "", `inputmode="decimal" placeholder="+0" aria-label="Added weight"`) : inp("w", x.w ? fmt(x.w) : "", `inputmode="decimal" placeholder="${x.top ? x.top + "%" : S.state.units}" aria-label="Weight"`))
       : f === "r" ? inp("r", x.r ?? "", `inputmode="numeric" placeholder="${x.rr ? x.rr : x.t === "f" ? "max" : "reps"}" aria-label="Reps${x.rr ? ", target " + x.rr : ""}"`)
-      : f === "s" ? inp("s", x.s ? mmss(x.s) : "", `inputmode="numeric" placeholder="m:ss" aria-label="Time, minutes:seconds"`)
+      : f === "s" ? inp("s", x.s ? mmss(x.s) : "", `inputmode="numeric" placeholder="sec" aria-label="Time: seconds (e.g. 30) or m:ss"`)
       : f === "d" ? inp("d", x.d ? fmt(x.d) : "", `inputmode="decimal" placeholder="dist" aria-label="Distance"`)
       : inp("h", x.h ? fmt(x.h) : "", `inputmode="decimal" placeholder="in" aria-label="Height in inches"`)).join("");
   else if (e.track === "wr" && isBand(e.kind)) cells = bandSel() + inp("r", x.r ?? "", `inputmode="numeric" placeholder="${x.rr || "reps"}" aria-label="Reps"`);
@@ -868,9 +868,9 @@ function renderWorkout() {
     const pr = program(), nd = nextDay(pr);
     let coachPanel = "";
     const missed = missedDays(pr).filter((m) => !(nd && m.w === nd.w && m.d === nd.d));
-    const missedPanel = missed.length ? `<section class="panel missed"><div class="row"><h2 class="grow">Missed workouts</h2><span class="pill bad">${missed.length}</span></div><span class="sub">Still here whenever you can fit them in. Do them in any order.</span>
-      ${missed.slice(-6).reverse().map((m) => `<div class="mrow"><span class="grow"><b>${esc(m.day.name)}</b><br><span class="sub">Week ${m.w + 1} · ${dateLabel(m.day.date + "T12:00:00")}</span></span><button class="btn small" data-act="start-day" data-w="${m.w}" data-d="${m.d}">Start</button></div>`).join("")}
-      ${missed.length > 6 ? `<a href="#program" class="sub">See all ${missed.length} in Program</a>` : ""}</section>` : "";
+    const missedPanel = missed.length ? `<section class="panel missed"><div class="row"><h2 class="grow">Missed workouts</h2><span class="pill bad">${missed.length}</span></div><span class="sub">From the last 2 weeks. Fit them in when you can, in any order.</span>
+      ${missed.slice().reverse().slice(0, S.ui.allMissed ? 99 : 3).map((m) => `<div class="mrow"><span class="grow"><b>${esc(m.day.name)}</b><br><span class="sub">Week ${m.w + 1} · ${dateLabel(m.day.date + "T12:00:00")}</span></span><button class="btn small" data-act="start-day" data-w="${m.w}" data-d="${m.d}">Start</button></div>`).join("")}
+      ${missed.length > 3 ? `<button class="btn small ghost" data-act="all-missed">${S.ui.allMissed ? "Show fewer" : `See all missed workouts (${missed.length})`}</button>` : ""}</section>` : "";
     if (pr && nd) {
       const day = pr.weeks[nd.w].days[nd.d], wk = pr.weeks[nd.w], miss = missingMaxes(day);
       coachPanel = `<section class="panel coach-day">
@@ -890,7 +890,7 @@ function renderWorkout() {
     const chips = st.routines.map((r) => `<button class="chip" data-act="pick" data-r="${esc(r.id)}" aria-pressed="${!!sel && r.id === sel.id}">${esc(r.name)}${r.id === st.next ? '<span class="nx">• next</span>' : ""}</button>`).join("");
     const last = S.workouts[0];
     return `${header(last ? `Last session: ${esc(wName(last))}, ${dateLabel(last.date)}` : "Ready when you are", "Today")}
-      ${missedPanel}${coachPanel}
+      ${coachPanel}${missedPanel}
       <h2>Your own workouts</h2>
       <section class="panel">
         ${chips ? `<div class="chips" role="group" aria-label="Routine">${chips}</div>` : ""}
@@ -932,7 +932,7 @@ function barPicker(it, e, topW) {
 }
 function exHeadHTML(it, ei, e, lab) {
   const pin = S.state.exNotes[it.ex];
-  return `<div class="kind">${lab ? `<span class="glabel">${esc(lab)}</span> ` : ""}${esc(e.muscle)} · ${esc(e.kind)}</div><button class="ex-name-btn" data-act="info" data-id="${esc(it.ex)}" aria-label="How to do ${esc(e.name)}, history and notes"><span class="ex-name">${esc(e.name)}</span><span class="info-btn" aria-hidden="true">i</span></button>
+  return `<div class="kind">${lab ? `<span class="glabel">${esc(lab)}</span> ` : ""}${esc(e.muscle)} · ${esc(e.kind)}</div><button class="ex-name-btn" data-act="info" data-id="${esc(it.ex)}" aria-label="How to do ${esc(e.name)}, history and notes"><span class="ex-name">${esc(e.name)}</span></button><button class="res-btn" data-act="info" data-id="${esc(it.ex)}" aria-label="${esc(e.name)}: how-to video, your history and notes">▶ How-to · History · Notes</button>
     ${it.rx ? `<div class="ex-scheme rx-line">Coach: ${PP.richText(rxText(it.rx, !!lab))}</div>${it.rx.note ? `<div class="rx-note">${PP.richText(it.rx.note)}</div>` : ""}` : `<div class="ex-scheme">${esc(schemeLabel(e))}${e.track === "wr" ? " reps" : ""}${e.fails ? ` · <span style="color:var(--warn)">${e.fails} prior miss${e.fails > 1 ? "es" : ""}</span>` : ""}</div>`}
     ${pin ? `<button class="pin" data-act="info" data-id="${esc(it.ex)}" data-tab="notes"><b>My note:</b> ${esc(pin)}</button>` : ""}`;
 }
@@ -942,6 +942,7 @@ function exToolsHTML(a, ei, it, e, lab) {
   return `<div class="ex-tools">${lab ? `<span class="glabel">${esc(lab)}</span>` : ""}<button class="btn small ghost" data-act="set-add" data-i="${ei}">+ Set</button><button class="btn small ghost" data-act="set-rm" data-i="${ei}" ${it.sets.length <= 1 ? "disabled" : ""}>− Set</button>${e.kind === "barbell" && e.track === "wr" && !it.sets.some((x) => x.t === "w") ? `<button class="btn small ghost" data-act="warmups" data-i="${ei}">Warm-ups</button>` : ""}${noteOpen ? "" : `<button class="btn small ghost" data-act="note" data-i="${ei}">Note</button>`}${!it.rx && a.items[ei + 1] && !a.items[ei + 1].rx ? `<button class="btn small ghost" data-act="link" data-i="${ei}">${linked ? "Unlink" : "Superset ↓"}</button>` : ""}${ei > 0 && !lab ? `<button class="icon-btn" data-act="a-up" data-i="${ei}" aria-label="Move up">▲</button>` : ""}<span class="grow"></span><button class="btn small ghost" data-act="rm" data-i="${ei}">Remove</button></div>
     ${noteOpen ? `<textarea class="ex-note" data-note="${ei}" rows="1" placeholder="Note for this workout: how it felt, form, pain…" aria-label="Note for ${esc(e.name)}">${esc(it.note)}</textarea>` : ""}`;
 }
+const TIME_HINT = `<p class="note timehint">Time: type seconds (e.g. 30) or m:ss (1:30).</p>`;
 function exCardHTML(a, ei) {
   const it = a.items[ei], e = getEx(it.ex);
   if (it.q || isQ(e)) {
@@ -956,6 +957,7 @@ function exCardHTML(a, ei) {
   return `<section class="ex"><div class="ex-head"><div>${exHeadHTML(it, ei, e)}</div>
       ${e.track === "wr" && !isBW(e.kind) ? `<span class="weight-btn num" style="border:0">${fmt(topW)}<small>${S.state.units}${e.kind === "dumbbell" ? " ea" : ""}</small></span>` : ""}</div>
     <div class="setrows" style="--cols:${hs.length}"><div class="sethead"><span>Set</span><span>Last</span>${hs.map((h) => `<span style="text-align:center">${esc(h)}</span>`).join("")}<span>Done</span></div>${rows}</div>
+    ${hs.includes("Time") ? TIME_HINT : ""}
     ${barPicker(it, e, topW)}
     ${exToolsHTML(a, ei, it, e)}
   </section>`;
@@ -977,6 +979,7 @@ function groupCardHTML(a, g) {
     ${mem.map((m) => `<div class="gmember"><div class="ex-head"><div>${exHeadHTML(m.it, m.ei, m.e, m.lab)}<div class="legend">Records: ${heads(m.it, m.e).map(esc).join(" · ")}</div></div></div>${barPicker(m.it, m.e, Math.max(0, ...m.it.sets.filter((x) => x.t !== "w").map((x) => +x.w || 0)))}</div>`).join("")}
     ${warm ? `<div class="round"><div class="round-hd">Warm-up sets</div>${warm}</div>` : ""}
     ${body}
+    ${mem.some((m) => heads(m.it, m.e).includes("Time")) ? TIME_HINT : ""}
     ${mem.map((m) => exToolsHTML(a, m.ei, m.it, m.e, m.lab)).join("")}
   </section>`;
 }
@@ -1429,6 +1432,7 @@ document.addEventListener("click", async (ev) => {
     case "pick": S.ui.pickRoutine = b.dataset.r; render(); break;
     case "start": startWorkout(b.dataset.r); break;
     case "start-free": startWorkout(null); break;
+    case "all-missed": S.ui.allMissed = !S.ui.allMissed; render(); break;
     case "start-day": {
       if (COACH_Q !== null) { const pr = program(), done = programDone(pr)[dayKey(+b.dataset.w, +b.dataset.d)]; if (done) { toast(`${S.coachClient.name} already has this workout logged (${dateLabel(done)}). Open it in Progress → History to change it.`); break; } }
       startCoachDay(+b.dataset.w, +b.dataset.d); break; }

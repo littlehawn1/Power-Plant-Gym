@@ -366,3 +366,8 @@ details.past summary { cursor: pointer; font-weight: 600; }
 .celebrate .total small { font-size: 18px; }
 .celebrate .cmp { font-size: 15px; font-weight: 600; }
 .celebrate .approx { font-size: 12px; opacity: .8; }
+
+/* QA-017: a clear button for the how-to video, history and notes */
+.res-btn { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--accent, #f07521); background: transparent; color: var(--accent, #f07521); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.res-btn:active { background: var(--accent, #f07521); color: var(--accent-ink, #141516); }
+.timehint { margin: 6px 0 0; }
