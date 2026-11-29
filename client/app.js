@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.9.5";
+const APP_VERSION = "0.9.6";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -637,12 +637,12 @@ function rxListHTML(items, withInfo) {
   }).join("");
 }
 const dayKey = (w, d) => `${w}-${d}`;
-function programDone(pr) {
-  const out = {};
+function programDone(pr, ids) {
+  const out = {}, wid = {};
   for (const w of S.workouts) if (w.prog && pr && w.prog.id === pr.id) {
     let d = w.prog.d; if (w.prog.did && pr.weeks[w.prog.w]) { const i = pr.weeks[w.prog.w].days.findIndex((x) => x.id === w.prog.did); if (i >= 0) d = i; else continue; }
-    const k = dayKey(w.prog.w, d); if (!out[k] || out[k] < w.date) out[k] = w.date; }
-  return out;
+    const k = dayKey(w.prog.w, d); if (!out[k] || out[k] < w.date) { out[k] = w.date; wid[k] = w.id; } }
+  return ids ? wid : out;
 }
 // Next workout: for a dated program, today's or the next upcoming one (missed days are listed separately); otherwise the first not done.
 function nextDay(pr) {
@@ -1026,7 +1026,7 @@ function renderSummary() {
 function renderProgram() {
   const pr = program();
   if (!pr) return `${header("From your coach", "Program")}<div class="empty">No program yet. When your coach assigns you one, it shows up here.</div>`;
-  const done = programDone(pr), nd = nextDay(pr);
+  const done = programDone(pr), doneId = programDone(pr, true), nd = nextDay(pr);
   const total = pr.weeks.reduce((n, w) => n + w.days.length, 0), finished = Object.keys(done).length;
   const weeks = pr.weeks.map((wk, w) => !wk.days.length ? "" : `<section class="panel"><div class="row"><h2 class="grow">Week ${w + 1}</h2><span class="sub num">${wk.days.filter((_, d) => done[dayKey(w, d)]).length}/${wk.days.length} done</span></div>
     ${wk.note ? `<div class="coach-note">${PP.richText(wk.note)}</div>` : ""}
@@ -1035,7 +1035,7 @@ function renderProgram() {
       const status = done[k] ? `<span class="pill good">Done ${dateLabel(done[k]).replace(/^\w+, /, "")}</span>` : isNext ? `<span class="pill good">Next</span>` : day.date && day.date < todayISO() ? `<span class="pill bad">Missed</span>` : "";
       return `<div class="pday"><button class="pday-hd" data-act="open-day" data-k="${k}" aria-expanded="${open}"><b class="grow">${day.date ? `<span class="sub">${dateLabel(day.date + "T12:00:00").replace(/,.*$/, "")} · </span>` : ""}${esc(day.name)}</b>${status}<span class="sub">${day.items.length} exercises</span><span class="sub" aria-hidden="true">${open ? "▴" : "▾"}</span></button>
         ${open ? `<div class="pday-body">${day.note ? `<div class="coach-note">${PP.richText(day.note)}</div>` : ""}${day.warmup ? `<div class="coach-note"><b>Warm-up:</b> ${PP.richText(day.warmup)}</div>` : ""}<div class="rx-list">${rxListHTML(day.items, true)}</div>${day.cooldown ? `<div class="coach-note"><b>Cool-down:</b> ${PP.richText(day.cooldown)}</div>` : ""}
-          ${S.state.active ? `<span class="note">Finish your current workout before starting another.</span>` : `<button class="btn ${done[k] ? "" : "primary"}" data-act="start-day" data-w="${w}" data-d="${d}">${done[k] ? "Do it again" : "Start this workout"}</button>`}</div>` : ""}
+          ${doneId[k] ? `<button class="btn" data-act="view-w" data-id="${esc(doneId[k])}">See what you did</button> ` : ""}${S.state.active ? `<span class="note">Finish your current workout before starting another.</span>` : `<button class="btn ${done[k] ? "" : "primary"}" data-act="start-day" data-w="${w}" data-d="${d}">${done[k] ? "Do it again" : "Start this workout"}</button>`}</div>` : ""}
       </div>`;
     }).join("")}</section>`).join("");
   return `${header(`From ${esc(pr.coach)} · ${finished} of ${total} workouts done`, esc(pr.name))}
@@ -1093,6 +1093,39 @@ function openPicker(target) { S.ui.picker = { target, q: "" }; S.ui.newEx = null
 function closePicker() { S.ui.picker = null; S.ui.newEx = null; renderSheet(); }
 function openInfo(id) { S.ui.info = id; renderSheet(); }
 function closeInfo() { S.ui.info = null; renderSheet(); }
+// QA-016: a finished workout, planned (the coach's prescription) next to what was actually logged.
+function planDiff(e) {
+  const rx = e.rx; if (!rx || !Array.isArray(rx.groups) || !rx.groups.length) return [];
+  const work = e.sets.filter((x) => x.t !== "w"), plan = rx.groups.flatMap((g) => Array.from({ length: g.sets || 0 }, () => g)), why = [];
+  if (plan.length && work.length !== plan.length) why.push(`${plan.length} set${plan.length === 1 ? "" : "s"} planned, ${work.length} done`);
+  let reps = false, wt = false, band = false;
+  work.forEach((x, i) => { const g = plan[Math.min(i, plan.length - 1)]; if (!g) return;
+    if (g.reps && !g.amrap && x.r !== "" && x.r != null && (+x.r < g.reps || +x.r > (g.repsMax || g.reps))) reps = true;
+    if (g.load && (g.load.t === "lb" || g.load.t === "kg") && x.w && (+x.w < g.load.v || +x.w > (g.load.vMax || g.load.v))) wt = true;
+    if (g.load && g.load.t === "band" && x.band && PP.bandText(x.band).toLowerCase() !== PP.bandText(g.load.v).toLowerCase()) band = true; });
+  if (reps) why.push("different reps"); if (wt) why.push("different weight"); if (band) why.push("different bands");
+  return why;
+}
+function renderDoneW(w) {
+  const pr = program(); let day = null;
+  if (w.prog && pr && w.prog.id === pr.id && pr.weeks[w.prog.w]) day = (w.prog.did && pr.weeks[w.prog.w].days.find((x) => x.id === w.prog.did)) || pr.weeks[w.prog.w].days[w.prog.d] || null;
+  const exs = (w.exercises || []).map((raw) => {
+    if (raw.question) return `<div class="dw-ex"><b>${esc(raw.name || (meta(raw.ex) || {}).name || "Question")}</b><div class="dw-did">${esc(raw.answer || "(no answer)")}</div></div>`;
+    const e = { ...wEx(raw), rx: raw.rx || null }, warm = e.sets.filter((x) => x.t === "w"), work = e.sets.filter((x) => x.t !== "w"), why = planDiff(e);
+    const did = PP.groupSets(work.map((x) => setText(e, x))).join(", ");
+    return `<div class="dw-ex${why.length ? " diff" : ""}"><div class="row"><b class="grow">${raw.group ? `<span class="glabel">${esc(String(raw.group))}</span> ` : ""}${esc(e.name)}</b>${why.length ? `<span class="pill chg">Changed</span>` : e.rx ? `<span class="pill good">As planned</span>` : ""}</div>
+      ${e.rx ? `<div class="dw-plan"><span class="dw-k">Planned</span> ${PP.richText(rxText(e.rx))}</div>${e.rx.note ? `<div class="rx-note">${PP.richText(e.rx.note)}</div>` : ""}` : ""}
+      <div class="dw-did"><span class="dw-k">Did</span> ${did ? esc(did) : `<span class="sub">no sets logged</span>`}${warm.length ? `<div class="sub">Warm-up: ${esc(PP.groupSets(warm.map((x) => setText(e, x))).join(", "))}</div>` : ""}</div>
+      ${why.length ? `<div class="dw-why">${esc(why.join(" · "))}</div>` : ""}${e.note ? `<div class="sub">Your note: “${esc(e.note)}”</div>` : ""}</div>`;
+  }).join("");
+  return `<div class="sheet-wrap" data-act="sheet-bg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Finished workout">
+    <div class="row"><div class="grow"><span class="sub">${esc(dateLabel(w.date))}${w.minutes ? ` · ${w.minutes} min` : ""}${w.recordedBy ? ` · recorded by ${esc(w.recordedBy)}` : ""}</span><h2>${esc(wName(w))}</h2></div><button class="btn small ghost" data-act="sheet-close">Close</button></div>
+    ${day && day.note ? `<div class="coach-note">${PP.richText(day.note)}</div>` : ""}${day && day.warmup ? `<div class="coach-note"><b>Warm-up:</b> ${PP.richText(day.warmup)}</div>` : ""}
+    <div class="dw-list">${exs || `<div class="empty">Nothing was logged.</div>`}</div>
+    ${day && day.cooldown ? `<div class="coach-note"><b>Cool-down:</b> ${PP.richText(day.cooldown)}</div>` : ""}
+    ${w.note ? `<p class="sub">Workout note: “${esc(w.note)}”</p>` : ""}
+    <div class="row end"><button class="btn small ghost" data-act="wedit" data-id="${esc(w.id)}">Edit</button><button class="btn small" data-act="sheet-close">Close</button></div></div></div>`;
+}
 // QA-010 band picker: tap + / − per band (2 × Green), add a band by name, then Done (this set) or apply to the sets after it.
 function openBand(ei, si) { const x = S.state.active && S.state.active.items[ei] && S.state.active.items[ei].sets[si]; if (!x) return; S.ui.band = { e: ei, s: si, list: PP.parseBands(x.band) }; renderSheet(); }
 function closeBand() { S.ui.band = null; renderSheet(); }
@@ -1158,6 +1191,7 @@ function exNotesHTML(id) {
 function renderSheet() {
   const host = $("#sheet"); const p = S.ui.picker;
   if (S.ui.band && S.state.active) { host.innerHTML = renderBand(); return; }
+  if (S.ui.viewW) { const w = S.workouts.find((x) => x.id === S.ui.viewW); if (w) { host.innerHTML = renderDoneW(w); return; } S.ui.viewW = null; }
   if (S.ui.info) {
     host.innerHTML = renderInfo(S.ui.info);
     const v = $("#guide-video");
@@ -1254,7 +1288,7 @@ function renderHistory() {
     }).join("");
     const confirming = S.ui.confirm === "del:" + w.id;
     return `<div class="log-item"><div class="hd"><b>${esc(wName(w))}</b><span class="sub">${dateLabel(w.date)}${w.minutes ? ` · ${w.minutes} min` : ""}</span></div>${lines}${w.note ? `<span class="sub">Note: ${esc(w.note)}</span>` : ""}
-      <div class="row end">${confirming ? `<span class="sub grow">Delete this entry? Weights won’t change.</span><button class="btn small ghost" data-act="confirm-no">Keep</button><button class="btn small danger" data-act="del-yes" data-id="${esc(w.id)}">Delete</button>` : `${CL.user ? `<button class="btn small ghost" data-act="fc" data-w="${esc(w.id)}">🎥 Form check</button>` : ""}<button class="btn small ghost" data-act="wedit" data-id="${esc(w.id)}">Edit</button>${COACH_Q !== null ? "" : `<button class="btn small ghost" data-act="del" data-id="${esc(w.id)}">Delete</button>`}`}${w.recordedBy ? `<span class="sub">Recorded by ${esc(w.recordedBy)}</span>` : ""}</div></div>`;
+      <div class="row end">${confirming ? `<span class="sub grow">Delete this entry? Weights won’t change.</span><button class="btn small ghost" data-act="confirm-no">Keep</button><button class="btn small danger" data-act="del-yes" data-id="${esc(w.id)}">Delete</button>` : `${CL.user ? `<button class="btn small ghost" data-act="fc" data-w="${esc(w.id)}">🎥 Form check</button>` : ""}<button class="btn small" data-act="view-w" data-id="${esc(w.id)}">Details</button><button class="btn small ghost" data-act="wedit" data-id="${esc(w.id)}">Edit</button>${COACH_Q !== null ? "" : `<button class="btn small ghost" data-act="del" data-id="${esc(w.id)}">Delete</button>`}`}${w.recordedBy ? `<span class="sub">Recorded by ${esc(w.recordedBy)}</span>` : ""}</div></div>`;
   }).join("");
   return `${header(`${S.workouts.length} workout${S.workouts.length === 1 ? "" : "s"} logged`, "Progress")}
     <section class="panel"><h2>Last 7 days</h2>
@@ -1487,7 +1521,7 @@ document.addEventListener("click", async (ev) => {
     }
     case "finish-yes": finishWorkout(); break;
     case "cancel": S.ui.confirm = "cancel"; render(); break;
-    case "wedit": editWorkout(b.dataset.id); break;
+    case "wedit": if (S.ui.viewW) { S.ui.viewW = null; renderSheet(); } editWorkout(b.dataset.id); break;
     case "cancel-yes": st.active = null; S.ui.confirm = null; releaseWake(); saveState(); render(); break;
     case "confirm-no": S.ui.confirm = null; render(); break;
     case "rest-sub": if (a?.restEndsAt) { a.restEndsAt = new Date(Math.max(Date.now(), Date.parse(a.restEndsAt) - 15000)).toISOString(); saveState(); syncRest(); } break;
@@ -1502,7 +1536,8 @@ document.addEventListener("click", async (ev) => {
     case "rest-skip": if (a) { a.restEndsAt = null; saveState(); syncRest(); } break;
     case "summary-done": S.ui.summary = null; render(); break;
     case "add-ex": openPicker(b.dataset.target); break;
-    case "sheet-bg": case "sheet-close": if (S.ui.band) closeBand(); else if (S.ui.info) closeInfo(); else closePicker(); break;
+    case "view-w": S.ui.viewW = b.dataset.id; renderSheet(); break;
+    case "sheet-bg": case "sheet-close": if (S.ui.viewW) { S.ui.viewW = null; renderSheet(); } else if (S.ui.band) closeBand(); else if (S.ui.info) closeInfo(); else closePicker(); break;
     case "band-pick": openBand(+b.dataset.e, +b.dataset.s); break;
     case "bp-inc": case "bp-dec": { const L = S.ui.band.list, n = b.dataset.name, h = L.find((x) => x.name.toLowerCase() === n.toLowerCase());
       if (act === "bp-inc") { if (h) h.n++; else L.push({ n: 1, name: n }); } else if (h) { h.n--; if (h.n <= 0) L.splice(L.indexOf(h), 1); }

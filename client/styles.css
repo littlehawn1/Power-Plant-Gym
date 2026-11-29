@@ -380,3 +380,12 @@ button.bandsel.empty { color: var(--muted, #9a9ca0); font-weight: 600; }
 .bp-row .icon-btn { width: 40px; height: 40px; font-size: 20px; color: var(--text, inherit); }
 .bp-n { min-width: 1.5em; text-align: center; font-size: 17px; }
 .bp-sum { margin: 12px 0; font-size: 16px; }
+/* QA-016 finished workout: planned vs did */
+.dw-list { display: grid; gap: 10px; margin: 10px 0; }
+.dw-ex { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; }
+.dw-ex.diff { border-color: var(--accent, #f5b400); }
+.dw-k { display: inline-block; min-width: 76px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.dw-plan { color: var(--muted); }
+.dw-did { font-weight: 700; font-variant-numeric: tabular-nums; }
+.dw-why { font-size: 13px; color: var(--accent, #c2560c); font-weight: 700; }
+.pill.chg { background: var(--accent); color: var(--accent-ink); }
