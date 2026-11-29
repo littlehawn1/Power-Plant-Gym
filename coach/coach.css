@@ -235,3 +235,13 @@ table.maxt { width: 100%; border-collapse: collapse; font-size: 14px; }
 @media (prefers-color-scheme: dark) { .pill.good { color: #6fcf97; } }
 .ccard.archived { opacity: .75; }
 .sess-line { min-height: 5.2em; max-height: 9em; resize: vertical; overflow-y: auto; white-space: pre-wrap; line-height: 1.35; }
+/* QA-015 client history per exercise in the editors */
+.exhist { margin: 6px 0; font-size: 13px; }
+.exhist > summary { cursor: pointer; color: var(--accent, #c2560c); font-weight: 700; width: max-content; }
+.exhist-list { display: grid; gap: 6px; margin-top: 6px; max-height: 260px; overflow: auto; padding: 8px; border-radius: 8px; background: var(--sunken, rgba(0,0,0,.04)); }
+.exhist-row { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: start; }
+.exhist-row + .exhist-row { border-top: 1px solid var(--line, #ddd); padding-top: 6px; }
+.exhist-wk { font-size: 11px; }
+td.exh .exhist-list { max-width: 320px; }
+.exhist-note { margin-top: 4px; font-size: 12px; }
+td.exh .exhist-row { grid-template-columns: 1fr; gap: 2px; }

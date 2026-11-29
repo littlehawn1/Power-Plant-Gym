@@ -346,6 +346,15 @@ function renderClients() {
 function setsText(e) {
   return P.groupSets((e.sets || []).filter((x) => x.t !== "w").map((x) => [x.band ? (x.r ? `${x.r} @ ${P.bandLabel(x.band)}` : P.bandLabel(x.band)) : x.w ? (x.r ? `${x.r} @ ${x.w}` : `${x.w} lb`) : x.r ? x.r + " reps" : "", x.d ? x.d + "yd" : "", x.s ? mmss(x.s) : "", x.h ? x.h + "in" : ""].filter(Boolean).join(" "))).join(", ");
 }
+// QA-015: this client's own past results for one exercise, newest first, for programming without leaving the editor.
+function exHistHTML(cid, ex, n = 8) {
+  const c = client(cid), rows = [];
+  for (const l of logsOf(cid)) { for (const e of l.exercises || []) if (e.ex === ex && !e.question && setsText(e)) { rows.push({ l, e }); break; } if (rows.length >= n) break; }
+  if (!rows.length) return `<div class="sub exhist-none">${esc(c ? c.name : "This client")} hasn’t logged ${esc(exMeta(ex).name)} yet.</div>`;
+  return `<div class="exhist-list">${rows.map(({ l, e }) => `<div class="exhist-row"><span class="sub">${esc(dateLabel(l.date))}<br><span class="exhist-wk">${esc(l.name || "")}</span></span><span><span class="num">${esc(setsText(e))}</span>${rxStr(e) ? `<br><span class="sub">Planned: ${esc(rxStr(e))}</span>` : ""}${e.note ? `<div class="cnote exhist-note">“${esc(e.note)}”</div>` : ""}</span></div>`).join("")}</div>`;
+}
+const histOpen = new Set(); // which History boxes are open, kept across redraws
+const exHistBox = (cid, ex) => (cid && client(cid) ? `<details class="exhist" data-hk="${esc(cid + ":" + ex)}" ${histOpen.has(cid + ":" + ex) ? "open" : ""}><summary>History</summary>${exHistHTML(cid, ex)}</details>` : "");
 const rxStr = (e) => (typeof e.rx === "string" ? e.rx : e.rx ? P.prescriptionText(e.rx) : "");
 // What a coach should notice in a finished workout: PRs and new maxes, missed reps or sets, pain.
 const PAIN = /\b(pain|painful|hurt|hurts|hurting|tweak|tweaked|injur|sharp|pinch|strain|sore knee|sore back|sore shoulder)/i;
@@ -704,7 +713,7 @@ function renderProgram(pid) {
     const m = exMeta(b.ex), lab = labels[bi], f = b.fields || defaultFields(b.ex);
     const meta = [b.rest ? `rest ${mmss(b.rest)}` : "", `records ${fieldsText(f)}`, b.format ? P.formatText(b.format) : "", b.warmup ? `warm-up: ${b.warmup}` : b.warmupSets ? "warm-up sets" : "", b.video ? "video ✓" : "", b.note ? "note ✓" : ""].filter(Boolean).join(" · ");
     return `<tr class="${lab && lab.start ? "group-start" : ""}"><td class="exh"><div class="exname">${lab ? `<span class="glabel" title="${lab.kind}">${lab.label}</span>` : ""}<button class="nm" data-act="ex-settings" data-b="${bi}" title="Exercise settings">${esc(m.name)}</button></div>
-        <div class="meta">${esc(meta)}</div>
+        <div class="meta">${esc(meta)}</div>${c ? exHistBox(c.id, b.ex) : ""}
         <div class="rowtools"><button class="btn small" data-act="ex-settings" data-b="${bi}">Settings</button><button class="icon" data-act="b-up" data-b="${bi}" aria-label="Move up" ${bi === 0 ? "disabled" : ""}>▲</button><button class="icon" data-act="b-down" data-b="${bi}" aria-label="Move down" ${bi === day.blocks.length - 1 ? "disabled" : ""}>▼</button><button class="icon" data-act="b-rm" data-b="${bi}" aria-label="Remove ${esc(m.name)}">✕</button></div></td>
       ${Array.from({ length: p.weeks }, (_, w) => { const v = (b.weeks || [])[w] || ""; return `<td class="cell${v.trim() ? "" : " off"}"><textarea data-cell="${bi}:${w}" aria-label="${esc(m.name)}, week ${w + 1}" placeholder="e.g. 3x5 @75%">${esc(v)}</textarea>${cellPreview(v, b.ex, p)}</td>`; }).join("")}</tr>`;
   }).join("") : "";
@@ -936,6 +945,7 @@ function sessionHTML(drag) {
   const box = (b, bi) => {
     const cell = (b.weeks || [])[w] || "", m = exMeta(b.ex), lab = labels[bi];
     return `<div class="sess-ex${cell.trim() ? "" : " off"}"><div class="row"><b class="grow">${lab ? `<span class="glabel">${esc(lab.label)}</span> ` : ""}${esc(m.name)}</b>${b.rest ? `<span class="sub">rest ${mmss(b.rest)}</span>` : ""}</div>
+      ${exHistBox(p.clientId, b.ex)}
       <textarea class="in sess-line" data-sess="${bi}" rows="4" placeholder="e.g. 3x5 @80% · 4x8 @135 · 3x10 @RPE8 · blank = not this day">${esc(cell)}</textarea>
       <div id="ss-${bi}">${setsFor(cell, b.ex, c, b, p, bi)}</div></div>`;
   };
@@ -1032,6 +1042,7 @@ function schedApply() {
   toast(`Added ${plan.length} workout${plan.length === 1 ? "" : "s"} to ${client(S.cid).name}’s calendar.`);
 }
 
+document.addEventListener("toggle", (ev) => { const hk = ev.target && ev.target.dataset && ev.target.dataset.hk; if (hk) { if (ev.target.open) histOpen.add(hk); else histOpen.delete(hk); } }, true);
 document.addEventListener("toggle", (ev) => { if (ev.target && ev.target.id === "sess-more") UI.sessAll = ev.target.open; }, true); // keep "other exercises" open or shut between workouts
 // Drag and drop on the client calendar.
 let dragKey = null;
