@@ -344,7 +344,7 @@ function renderClients() {
 }
 
 function setsText(e) {
-  return (e.sets || []).filter((x) => x.t !== "w").map((x) => [x.band ? `${x.band} band${x.r ? " × " + x.r : ""}` : x.w ? x.w + (x.r ? "×" + x.r : "") : x.r ? x.r + " reps" : "", x.d ? x.d + "yd" : "", x.s ? mmss(x.s) : "", x.h ? x.h + "in" : ""].filter(Boolean).join(" ")).join(", ");
+  return (e.sets || []).filter((x) => x.t !== "w").map((x) => [x.band ? (x.r ? `${x.r} @ ${x.band} band` : `${x.band} band`) : x.w ? (x.r ? `${x.r} @ ${x.w}` : `${x.w} lb`) : x.r ? x.r + " reps" : "", x.d ? x.d + "yd" : "", x.s ? mmss(x.s) : "", x.h ? x.h + "in" : ""].filter(Boolean).join(" ")).join(", ");
 }
 const rxStr = (e) => (typeof e.rx === "string" ? e.rx : e.rx ? P.prescriptionText(e.rx) : "");
 // What a coach should notice in a finished workout: PRs and new maxes, missed reps or sets, pain.
@@ -377,7 +377,7 @@ function logCardInner(l, showClient) {
     ${f.any ? `<div class="flags">${f.pr.map((x) => `<span class="flag pr">PR · ${esc(x)}</span>`).join("")}${f.missed.map((x) => `<span class="flag miss">Missed · ${esc(x)}</span>`).join("")}${f.pain.map((x) => `<span class="flag pain">Pain · ${esc(x)}</span>`).join("")}</div>` : ""}
     ${l.note ? `<div class="cnote">“${esc(l.note)}”</div>` : ""}
     ${(() => { const fc = MS.list.filter((m) => m.workout_id === l.id && m.video_path); return fc.length ? `<a class="fcl" href="#client-${l.clientId}" data-act="open-conv" data-c="${l.clientId}">🎥 ${fc.length === 1 ? "Form-check video" : fc.length + " form-check videos"}${fc[0].ex ? ` · ${esc(exMeta(fc[0].ex).name)}` : ""}: open in messages</a>` : ""; })()}
-    ${(l.exercises || []).map((e) => e.question ? `<div class="wex q"><span><b>${esc(exMeta(e.ex).name || e.name)}</b></span><span class="cnote">“${esc(e.answer || "")}”</span></div>` : `<div class="wex"><span><b>${esc(exMeta(e.ex).name)}</b><br><span class="rx">${esc(rxStr(e))}</span></span><span class="num">${esc(setsText(e))}${e.note ? `<div class="cnote" style="margin-top:6px">“${esc(e.note)}”</div>` : ""}</span></div>`).join("")}
+    ${(l.exercises || []).map((e) => e.question ? `<div class="wex q"><span><b>${esc(exMeta(e.ex).name || e.name)}</b></span><span class="cnote">“${esc(e.answer || "")}”</span></div>` : `<div class="wex"><span><b>${esc(exMeta(e.ex).name)}</b>${showClient ? "" : `<br><span class="rx">${esc(rxStr(e))}</span>`}</span><span class="num">${esc(setsText(e))}${e.note ? `<div class="cnote" style="margin-top:6px">“${esc(e.note)}”</div>` : ""}</span></div>`).join("")}
   </article>`;
 }
 const logsOf = (cid) => db.logs.filter((l) => l.clientId === cid).sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -576,7 +576,7 @@ function newExerciseModal() {
 }
 
 /* ---- Gym settings ---- */
-const wuText = (plan) => plan.length ? plan.map((x) => `${fmtW(x.w)}×${x.r}`).join(", ") : "no warm-up sets";
+const wuText = (plan) => plan.length ? plan.map((x) => `${x.r} @ ${fmtW(x.w)}`).join(", ") : "no warm-up sets";
 const fmtW = (w) => String(Math.round(w * 100) / 100);
 /* ---- Coaches: the coach email list (coach_emails). Adding an email makes that login a coach, removing makes it a client. ---- */
 async function loadCoachList() {
@@ -874,7 +874,7 @@ function setsFor(text, ex, c, b, p, bi) {
       ${on ? plan.map((x, k) => `<div class="ssr wu ed-wu" data-row="${bi}"><span class="sub num">W${k + 1}</span><span><input class="in num wu-in" data-wu="r" value="${x.r}" size="4"> reps</span><span><input class="in num wu-in" data-wu="w" inputmode="decimal" value="${x.w}" size="5"> lb${max ? ` <span class="sub">${Math.round((x.w / max) * 100)}%</span>` : ""}</span><button class="icon ss-x" data-act="wu-del" title="Remove this warm-up set">×</button></div>`).join("") + `<button class="btn small ghost" data-act="wu-add" data-row="${bi}">+ Warm-up set</button>${!plan.length && !top ? `<span class="sub"> Needs a working weight to work them out.</span>` : ""}` : ""}</div>`;
   } else if (bi == null || !editable) {
     const wu = b && (b.warmupSets || (b.warmup && !NOWU.test(b.warmup))) && top ? P.warmupPlan({ work: top, bar: BAR, max, step: 5, def: db.warmupDefault, custom: b.warmup }) : [];
-    if (wu.length) wuHTML = `<div class="ssr wu"><span class="sub">Warm-up</span><span class="num">${esc(wu.map((x) => `${x.w}×${x.r}`).join(", "))}</span><span class="sub">${BAR} lb bar</span></div>`;
+    if (wu.length) wuHTML = `<div class="ssr wu"><span class="sub">Warm-up</span><span class="num">${esc(wu.map((x) => `${x.r} @ ${x.w}`).join(", "))}</span><span class="sub">${BAR} lb bar</span></div>`;
   }
   const head = asText && editable ? `<div class="sub">The client reads your text above as written.${rowsTxt ? ` These sets are what their app logs for this day <button class="btn small ghost" data-act="ss-reset" data-row="${bi}">Use the sets from the text</button>` : " Below is what their app sets up to log; change any number, or remove sets that aren’t working sets."}</div>`
     : asText ? `<div class="sub">Shown to the client as written. Change the line above to change these.</div>`

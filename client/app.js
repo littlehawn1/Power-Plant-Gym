@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.9.0";
+const APP_VERSION = "0.9.1";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -403,12 +403,18 @@ function lastSession(exId, before) {
 }
 function setText(e, x) {
   if (!x) return "–";
-  if (e.fields) return e.fields.map((f) => f === "w" ? (x.band ? x.band + " band" : x.w ? fmt(x.w) + " " + S.state.units : "") : f === "r" ? (x.r !== "" && x.r != null ? x.r + " reps" : "") : f === "s" ? (x.s ? mmss(x.s) : "") : f === "d" ? (x.d ? fmt(x.d) + " " + distUnit(e) : "") : f === "h" ? (x.h ? fmt(x.h) + " in" : "") : "").filter(Boolean).join(" · ") || "–";
-  if (isBand(e.kind) && x.band && !e.fields) return `${x.band} band × ${x.r}`;
+  if (e.fields) { // QA-007: "reps @ weight" when a set has both
+    const load = x.band ? x.band + " band" : x.w ? fmt(x.w) : "", reps = x.r !== "" && x.r != null ? x.r : "";
+    if (!(e.fields.includes("r") && reps !== "") && load && !x.band) return [load + " " + S.state.units, ...e.fields.filter((f) => f === "s" || f === "d" || f === "h").map((f) => f === "s" ? (x.s ? mmss(x.s) : "") : f === "d" ? (x.d ? fmt(x.d) + " " + distUnit(e) : "") : (x.h ? fmt(x.h) + " in" : ""))].filter(Boolean).join(" · ");
+    const head = e.fields.includes("r") && e.fields.includes("w") && reps !== "" && load ? `${reps} @ ${load}` : [e.fields.includes("r") && reps !== "" ? reps + " reps" : "", e.fields.includes("w") ? load : ""].filter(Boolean).join(" · ");
+    const rest = e.fields.filter((f) => f === "s" || f === "d" || f === "h").map((f) => f === "s" ? (x.s ? mmss(x.s) : "") : f === "d" ? (x.d ? fmt(x.d) + " " + distUnit(e) : "") : (x.h ? fmt(x.h) + " in" : ""));
+    return [head, ...rest].filter(Boolean).join(" · ") || "–";
+  }
+  if (isBand(e.kind) && x.band && !e.fields) return `${x.r} @ ${x.band} band`;
   if (e.track === "time") return mmss(x.s);
   if (e.track === "dt") return `${fmt(x.d)} ${distUnit(e)} · ${mmss(x.s)}`;
-  if (e.track === "wd") return `${fmt(x.w)}×${fmt(x.d)}${distUnit(e)}`;
-  return isBW(e.kind) && !(x.w > 0) ? `${x.r} reps` : `${fmt(x.w)}×${x.r}`;
+  if (e.track === "wd") return `${fmt(x.d)} ${distUnit(e)} @ ${fmt(x.w)}`;
+  return isBW(e.kind) && !(x.w > 0) ? `${x.r} reps` : `${x.r} @ ${fmt(x.w)}`; // QA-007: reps @ weight
 }
 function bestOf(e, sets) { // a single comparable score per session, higher is better
   if (e.track === "wr") return Math.max(0, ...sets.filter((x) => x.t !== "w").map((x) => e1rm(x.w, x.r) || (isBW(e.kind) ? x.r : 0)));
