@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.8.9";
+const APP_VERSION = "0.9.0";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -339,7 +339,8 @@ function meta(id) { const px = S.program && S.program.exercises && S.program.exe
   if (LIB[id] && px) { const o = { ...LIB[id] }; for (const k of ["name", "muscle", "kind", "video", "guide"]) if (px[k]) o[k] = px[k]; return o; } // the gym's edits to one of its exercises
   return LIB[id] || (S.state.custom[id] ? { track: "wr", ...S.state.custom[id], id } : px ? { track: "wr", sets: 3, repsMin: 5, repsMax: 5, kind: "other", muscle: "Other", ...px, id } : null); }
 function getEx(id) {
-  const m = meta(id) || { id, name: id, kind: "machine", muscle: "Other", sets: 3, repsMin: 8, repsMax: 12, track: "wr" };
+  let m = meta(id) || { id, name: id, kind: "machine", muscle: "Other", sets: 3, repsMin: 8, repsMax: 12, track: "wr" };
+  if ((!m.kind || m.kind === "other") && PP.guessBarbell(m.name)) m = { ...m, kind: "barbell" }; // imported lifts ("Back Squat (powerlifting)") get the bar picker and plate chart
   const kd = KIND_DEFAULTS[S.state.units][m.kind] || KIND_DEFAULTS[S.state.units].machine;
   let inc = kd.inc;
   if (m.kind === "barbell" && LOWER_BARBELL.has(id)) inc = S.state.units === "lb" ? 10 : 5;
@@ -968,6 +969,14 @@ function groupCardHTML(a, g) {
     ${mem.map((m) => exToolsHTML(a, m.ei, m.it, m.e, m.lab)).join("")}
   </section>`;
 }
+// "About 32 clothes dryers": an everyday thing about as heavy as what was lifted (weights are rough averages).
+const HEAVY_THINGS = [["clothes dryer", "clothes dryers", 125], ["washing machine", "washing machines", 170], ["refrigerator", "refrigerators", 250], ["grand piano", "grand pianos", 1000], ["upright piano", "upright pianos", 450], ["black bear", "black bears", 300], ["gorilla", "gorillas", 350], ["motorcycle", "motorcycles", 450], ["golden retriever", "golden retrievers", 70], ["microwave", "microwaves", 35], ["bowling ball", "bowling balls", 14], ["car tire", "car tires", 22], ["horse", "horses", 1000], ["dairy cow", "dairy cows", 1400], ["small car", "small cars", 2600], ["pumpkin (giant)", "giant pumpkins", 1500], ["vending machine", "vending machines", 600], ["hot tub (empty)", "empty hot tubs", 700]];
+function compareTo(lb) {
+  if (!(lb > 0)) return "";
+  const fits = HEAVY_THINGS.filter(([, , w]) => lb / w >= 2 && lb / w <= 250); if (!fits.length) return "";
+  const [one, many, w] = fits[Math.floor(Math.random() * fits.length)], n = Math.round((lb / w) * 10) / 10;
+  return `${n >= 10 ? Math.round(n) : n} ${n === 1 ? one : many}`;
+}
 function renderSummary() {
   const sm = S.ui.summary;
   const lines = sm.results.map((r) => {
@@ -987,7 +996,11 @@ function renderSummary() {
   const prs = sm.prs.length ? `<section class="panel"><h2>New records</h2>${sm.prs.map((p) => `<div class="row"><span class="pr">PR</span><span>${esc(p)}</span></div>`).join("")}</section>` : "";
   const maxes = (sm.maxes || []).length ? `<section class="panel"><h2>New 5-rep max${sm.maxes.length > 1 ? "es" : ""}</h2>${sm.maxes.map((m) => `<div class="row"><span class="pr">5RM</span><span><b>${esc(m.name)}: ${fmt(m.rm5)} ${u}</b>${m.prev ? ` <span class="sub">(was ${fmt(m.prev)})</span>` : ""}<br><span class="sub">${m.coach ? `Saved. Your coach will look at raising your target max to ${fmt(m.suggested)} ${u}.` : `Your estimated max is now ${fmt(m.suggested)} ${u}.`}</span></span></div>`).join("")}</section>` : "";
   const stats = `<section class="panel"><div class="stats"><div><span class="k">Total lifted</span><b class="num">${(sm.volume || 0).toLocaleString()} ${u}</b></div><div><span class="k">Working sets</span><b class="num">${sm.sets || 0}</b></div><div><span class="k">Time</span><b class="num">${sm.minutes} min</b></div><div><span class="k">New PRs</span><b class="num">${sm.prs.length + (sm.maxes || []).length}</b></div></div></section>`;
-  return `${header(`Nice work`, `${esc(sm.name)} done`)}
+  const lbTotal = Math.round((sm.volume || 0) * (u === "kg" ? 2.20462262 : 1));
+  if (sm.cmp === undefined) sm.cmp = compareTo(lbTotal); // picked once, so it doesn't change on redraw
+  const hero = `<section class="celebrate" role="status"><div class="big">Nice work!</div><div class="what">${esc(sm.name)} done</div>
+      ${sm.volume ? `<div class="total num">${(sm.volume || 0).toLocaleString()} <small>${u} lifted</small></div>${sm.cmp ? `<div class="cmp">That’s about ${esc(sm.cmp)}</div><div class="approx">approximate</div>` : ""}` : ""}</section>`;
+  return `${hero}
     ${stats}${maxes}${prs}
     <section class="panel summary"><h2>Results</h2>${lines}</section>
     ${sm.coach ? `<p class="note">${CL.user ? "Saved to your program. Your coach sees this workout and your notes." : "Saved to your program on this phone. Sign in so your coach sees your workouts."}</p>` : ""}
@@ -1357,11 +1370,11 @@ function confetti() {
   const c = document.createElement("canvas"), dpr = Math.min(2, devicePixelRatio || 1);
   c.className = "confetti"; c.width = innerWidth * dpr; c.height = innerHeight * dpr; document.body.appendChild(c);
   const g = c.getContext("2d"), cs = getComputedStyle(document.documentElement), cols = [cs.getPropertyValue("--accent"), "#f7a35c", "#8a8d91", "#c3c5c8", "#1d1e20"].map((x) => x.trim() || "#f07521");
-  const bits = Array.from({ length: 140 }, () => ({ x: Math.random() * c.width, y: -Math.random() * c.height * 0.5, vx: (Math.random() - 0.5) * 6 * dpr, vy: (2 + Math.random() * 4) * dpr, r: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.3, w: (6 + Math.random() * 6) * dpr, h: (3 + Math.random() * 4) * dpr, col: cols[(Math.random() * cols.length) | 0] }));
+  const bits = Array.from({ length: 160 }, () => ({ x: c.width / 2 + (Math.random() - 0.5) * c.width * 0.2, y: c.height * 0.4, vx: (Math.random() - 0.5) * 14 * dpr, vy: -(4 + Math.random() * 9) * dpr, r: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.3, w: (6 + Math.random() * 6) * dpr, h: (3 + Math.random() * 4) * dpr, col: cols[(Math.random() * cols.length) | 0] }));
   const t0 = performance.now();
   (function frame(t) {
     g.clearRect(0, 0, c.width, c.height);
-    for (const b of bits) { b.x += b.vx; b.y += b.vy; b.vy += 0.06 * dpr; b.r += b.vr; g.save(); g.translate(b.x, b.y); g.rotate(b.r); g.fillStyle = b.col; g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); g.restore(); }
+    for (const b of bits) { b.x += b.vx; b.y += b.vy; b.vx *= 0.99; b.vy += 0.22 * dpr; b.r += b.vr; g.save(); g.translate(b.x, b.y); g.rotate(b.r); g.fillStyle = b.col; g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); g.restore(); }
     if (t - t0 < 3200) requestAnimationFrame(frame); else c.remove();
   })(t0);
 }
@@ -1386,8 +1399,18 @@ function route() {
 window.addEventListener("hashchange", route);
 
 /* ================= Events ================= */
+// QA-009 safety net: a tap that starts on a set's ✓ but whose click gets lost or lands elsewhere (e.g. the phone
+// keyboard closing moves the page mid-tap) still ticks that set.
+let ckTap = null;
+document.addEventListener("pointerdown", (ev) => { const ck = ev.target.closest && ev.target.closest('[data-act="set-done"]'); ckTap = ck ? { e: ck.dataset.e, s: ck.dataset.s, x: ev.clientX, y: ev.clientY, at: Date.now(), done: false } : null; }, true);
+document.addEventListener("pointerup", (ev) => {
+  const t = ckTap; if (!t || Math.hypot(ev.clientX - t.x, ev.clientY - t.y) > 12 || Date.now() - t.at > 700) return;
+  setTimeout(() => { if (t.done || ckTap !== t) return; t.done = true; const el = document.querySelector(`[data-act="set-done"][data-e="${t.e}"][data-s="${t.s}"]`); if (el) el.click(); }, 250);
+}, true);
 document.addEventListener("click", async (ev) => {
-  const b = ev.target.closest("[data-act]"); if (!b) return;
+  const b = ev.target.closest("[data-act]");
+  if (ckTap && !ckTap.done) { const t = ckTap; if (b && b.dataset.act === "set-done" && b.dataset.e === t.e && b.dataset.s === t.s) t.done = true; else if (Date.now() - t.at < 700) { t.done = true; ckTap = null; const el = document.querySelector(`[data-act="set-done"][data-e="${t.e}"][data-s="${t.s}"]`); if (el) { el.click(); return; } } }
+  if (!b) return;
   const act = b.dataset.act, st = S.state, a = st.active, i = +b.dataset.i;
   if (act === "sheet-bg" && ev.target !== b) return;
   switch (act) {

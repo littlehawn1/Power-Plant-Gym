@@ -354,3 +354,15 @@ details.past summary { cursor: pointer; font-weight: 600; }
 
 /* Band colour picker in place of a weight box */
 .bandsel { font: inherit; font-weight: 700; min-width: 0; width: 100%; padding: 10px 6px; border-radius: 10px; border: 1px solid var(--line, #3a3c3f); background: var(--surface, #1f2022); color: inherit; text-align: center; }
+
+/* QA-009: taps pass through the pop-up message to the set rows under it (its own button still works) */
+.toast { pointer-events: none; }
+.toast button { pointer-events: auto; }
+/* QA-002: workout complete */
+.celebrate { text-align: center; padding: 26px 16px 22px; border-radius: 18px; background: linear-gradient(160deg, var(--accent, #f07521), #f7a35c); color: #141516; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.celebrate .big { font-family: var(--display); font-weight: 800; font-size: 52px; line-height: .95; text-transform: uppercase; letter-spacing: -.01em; }
+.celebrate .what { font-weight: 600; font-size: 16px; }
+.celebrate .total { font-family: var(--display); font-weight: 800; font-size: 40px; line-height: 1; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.celebrate .total small { font-size: 18px; }
+.celebrate .cmp { font-size: 15px; font-weight: 600; }
+.celebrate .approx { font-size: 12px; opacity: .8; }

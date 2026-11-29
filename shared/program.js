@@ -250,6 +250,13 @@
        "95x5, 105x5, 115x3"        exactly these (a weight on its own means 5 reps)
        "bar x5, 50%x5, 75%x3"      "bar" is the empty bar; % is of the working weight
        "none"                      no warm-up sets */
+  // Equipment from an exercise's name, for imported exercises with no equipment set. Only "barbell" is guessed (for
+  // the bar picker and plate chart); anything that's clearly not a straight-bar lift is left alone.
+  function guessBarbell(name) {
+    const n = String(name || "").toLowerCase();
+    if (/dumbbell|\bdb\b|kettlebell|\bkb\b|band|cable|machine|smith|landmine|sled|trx|\bring|med ?ball|sandbag|stone|keg|yoke|\blog\b|farmer|carry|bodyweight|push-?up|pull-?up|chin-?up|\bdips?\b|goblet|air squat|jump|pistol|split squat|bulgarian|cossack|single[- ]leg|one[- ]leg|wall|plate|leg press|hack squat|belt squat/.test(n)) return false;
+    return /barbell|\bbb\b|trap bar|hex bar|axle|back squat|front squat|box squat|pause squat|tempo squat|zercher|safety squat|\bssb\b|deadlift|\brdl\b|romanian|good morning|bench press|floor press|overhead press|\bohp\b|push press|strict press|military press|pendlay|row \(barbell|hip thrust|power clean|hang clean|\bclean\b|snatch|\bjerk\b|\bsquat\b/.test(n);
+  }
   const DEFAULT_BANDS = ["Yellow", "Red", "Black", "Purple", "Green", "Blue"]; // lightest to heaviest; the gym can change these
   const WARMUP_DEFAULT = { reps: [5, 5, 5, 5], heavyReps: [5, 5, 3, 2], heavyAt: 85 };
   const repList = (v, fb) => { const a = (Array.isArray(v) ? v : String(v || "").split(/[^0-9]+/)).map((x) => Math.round(+x)).filter((x) => x > 0 && x < 100).slice(0, 10); return a.length ? a : fb; };
@@ -300,7 +307,7 @@
   // **bold** in coach notes; everything else is escaped.
   const richText = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
 
-  const api = { DEFAULT_BANDS, pickProgram, textWarmup, dayActive, isOff, WARMUP_DEFAULT, warmupDefaultOf, parseWarmup, warmupPlan, moveKey, movedDate, parsePrescription, parseLoad, prescriptionText, groupText, loadText, formatText, compile, dayDate, mmss, WEEKDAYS, ceilTo, roundStep, est1RM, targetOf, pctOf, richText };
+  const api = { guessBarbell, DEFAULT_BANDS, pickProgram, textWarmup, dayActive, isOff, WARMUP_DEFAULT, warmupDefaultOf, parseWarmup, warmupPlan, moveKey, movedDate, parsePrescription, parseLoad, prescriptionText, groupText, loadText, formatText, compile, dayDate, mmss, WEEKDAYS, ceilTo, roundStep, est1RM, targetOf, pctOf, richText };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PPProgram = api;
 })(typeof window !== "undefined" ? window : globalThis);
