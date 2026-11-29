@@ -11,7 +11,7 @@ img { max-width: 100%; }
   --surface: #f5f5f6;
   --sunken: #d6d8da;
   --ink: #1d1e20;
-  --muted: #55585c;
+  --muted: #46494d; /* QA-005: darker for legibility */
   --line: #c3c5c8;
   --accent: #f07521;
   --accent-ink: #1d1e20;
@@ -23,16 +23,17 @@ img { max-width: 100%; }
   --plate-red: #2b2d30; --plate-blue: #2b2d30; --plate-yellow: #45484c;
   --plate-green: #5d6065; --plate-white: #8a8d91; --plate-black: #a7a9ac;
   --display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
-  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Inter", system-ui, sans-serif; /* QA-005: functional text and numbers in Inter (was a monospace) */
+  --code: ui-monospace, "SFMono-Regular", Menlo, monospace;
   --nav-h: 64px;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #1c1d1f; --surface: #27292c; --sunken: #18191b; --ink: #eeeff0; --muted: #a7a9ac;
+  --bg: #1c1d1f; --surface: #27292c; --sunken: #18191b; --ink: #eeeff0; --muted: #bcbec1;
   --line: #3a3d41; --accent: #f47a20; --accent-ink: #1d1e20; --accent-soft: #42301f;
   --good: #f7924a; --warn: #a7a9ac; --scrim: rgba(0, 0, 0, .6); --fig-1: #c9ccd0; --fig-2: #6f7378; --fig-line: #4a4d52; color-scheme: dark; } }
 :root[data-theme="dark"] {
-  --bg: #1c1d1f; --surface: #27292c; --sunken: #18191b; --ink: #eeeff0; --muted: #a7a9ac;
+  --bg: #1c1d1f; --surface: #27292c; --sunken: #18191b; --ink: #eeeff0; --muted: #bcbec1;
   --line: #3a3d41; --accent: #f47a20; --accent-ink: #1d1e20; --accent-soft: #42301f;
   --good: #f7924a; --warn: #a7a9ac; --scrim: rgba(0, 0, 0, .6); --fig-1: #c9ccd0; --fig-2: #6f7378; --fig-line: #4a4d52; color-scheme: dark; }
 
@@ -294,7 +295,7 @@ main a:not(.btn) { color: var(--ink); text-decoration-color: var(--accent); text
 .step .n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-family: var(--display); font-weight: 800; }
 .step > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .big-in { width: 100%; min-height: 90px; border: 1px solid var(--line); background: var(--sunken); border-radius: 10px; padding: 10px 12px; resize: vertical; }
-.prompt-preview { max-height: 180px; overflow: auto; font-family: var(--mono); font-size: 11px; white-space: pre-wrap; background: var(--sunken); border-radius: 10px; padding: 10px; color: var(--muted); }
+.prompt-preview { max-height: 180px; overflow: auto; font-family: var(--code); font-size: 11px; white-space: pre-wrap; background: var(--sunken); border-radius: 10px; padding: 10px; color: var(--muted); }
 .change { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; background: var(--sunken); }
 .change input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--accent); }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 12px); z-index: 50; background: var(--ink); color: var(--bg); border-radius: 12px; padding: 10px 12px 10px 16px; display: flex; gap: 12px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.25); max-width: calc(100% - 32px); font-size: 14px; }
@@ -389,3 +390,21 @@ button.bandsel.empty { color: var(--muted, #9a9ca0); font-weight: 600; }
 .dw-did { font-weight: 700; font-variant-numeric: tabular-nums; }
 .dw-why { font-size: 13px; color: var(--accent, #c2560c); font-weight: 700; }
 .pill.chg { background: var(--accent); color: var(--accent-ink); }
+
+/* QA-005 typography: the condensed face stays for big headings; numbers, labels, exercise names and instructions use Inter
+   with tabular (equal-width) figures so weights and reps line up. */
+body { font-family: var(--body); font-variant-numeric: tabular-nums; }
+.eyebrow, .kind, .sheet .grp, .group-hd, .round-hd, .cdow { font-family: var(--body); font-weight: 700; font-size: 12px; letter-spacing: .06em; }
+.glabel { font-family: var(--body); font-weight: 800; font-size: 12px; padding: 1px 6px; }
+.ex-name { font-family: var(--body); font-weight: 800; font-size: 21px; text-transform: none; letter-spacing: -.01em; line-height: 1.15; }
+.rx .n, .preview .n { font-family: var(--body); font-weight: 700; font-size: 17px; text-transform: none; line-height: 1.25; }
+.ex-scheme, .preview .s, .log-line .reps, .setrow .prev { font-family: var(--body); font-size: 13px; }
+.ex-scheme.rx-line { color: var(--ink); font-weight: 500; }
+.weight-btn, .set, .stepper input, .setrow input, .setrow .ty, .rest-card .t, .stats b, .preview .w, .records b, .info-btn, .bandsel { font-family: var(--body); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.setrow input { font-size: 18px; font-weight: 700; }
+.setrow .ty { font-size: 14px; font-weight: 700; }
+.set { font-size: 19px; }
+.weight-btn { font-size: 26px; font-weight: 800; }
+.rest-card .t { font-size: 28px; }
+.cellcap .cap { font-family: var(--body); }
+.setrow input::placeholder { color: var(--muted); opacity: .55; } /* rep ranges and hints stay deliberately soft */
