@@ -257,6 +257,12 @@
     if (/dumbbell|\bdb\b|kettlebell|\bkb\b|band|cable|machine|smith|landmine|sled|trx|\bring|med ?ball|sandbag|stone|keg|yoke|\blog\b|farmer|carry|bodyweight|push-?up|pull-?up|chin-?up|\bdips?\b|goblet|air squat|jump|pistol|split squat|bulgarian|cossack|single[- ]leg|one[- ]leg|wall|plate|leg press|hack squat|belt squat/.test(n)) return false;
     return /barbell|\bbb\b|trap bar|hex bar|axle|back squat|front squat|box squat|pause squat|tempo squat|zercher|safety squat|\bssb\b|deadlift|\brdl\b|romanian|good morning|bench press|floor press|overhead press|\bohp\b|push press|strict press|military press|pendlay|row \(barbell|hip thrust|power clean|hang clean|\bclean\b|snatch|\bjerk\b|\bsquat\b/.test(n);
   }
+  // QA-007: identical sets next to each other are grouped ("3 × 10 @ 25"); sets that differ are listed one by one.
+  function groupSets(list) {
+    const out = [];
+    for (const s of list) { const last = out[out.length - 1]; if (last && last.s === s) last.n++; else out.push({ s, n: 1 }); }
+    return out.map((x) => (x.n > 1 ? `${x.n} × ${x.s}` : x.s));
+  }
   const DEFAULT_BANDS = ["Yellow", "Red", "Black", "Purple", "Green", "Blue"]; // lightest to heaviest; the gym can change these
   const WARMUP_DEFAULT = { reps: [5, 5, 5, 5], heavyReps: [5, 5, 3, 2], heavyAt: 85 };
   const repList = (v, fb) => { const a = (Array.isArray(v) ? v : String(v || "").split(/[^0-9]+/)).map((x) => Math.round(+x)).filter((x) => x > 0 && x < 100).slice(0, 10); return a.length ? a : fb; };
@@ -283,7 +289,15 @@
     return steps.length ? { kind: "list", steps } : null;
   }
   // { work, bar, max, step, def, custom } → [{ w, r }]; work is the heaviest working weight for the lift.
-  function warmupPlan({ work, bar = 0, max = 0, step = 5, def, custom } = {}) {
+  // QA-018: deadlifts (any variant except RDL / stiff-leg) start their warm-up off the floor at a sensible weight
+  // instead of the empty bar: 95 lb for a working weight of 135–225 lb, 135 lb above 225. Under 135 nothing changes.
+  const isDeadlift = (name) => /dead\s*lift|\bdl\b|trap bar|hex bar|rack pull|block pull/i.test(String(name || "")) && !/romanian|\brdl\b|stiff/i.test(String(name || ""));
+  function deadliftStart(name, work, step) {
+    if (!isDeadlift(name) || !(work >= 135)) return 0;
+    const lb = step === 2.5 ? work * 2.20462262 : work, s = lb > 225 ? 135 : 95; // kg programs: same rule, converted
+    return step === 2.5 ? Math.round(s / 2.20462262 / 2.5) * 2.5 : s;
+  }
+  function warmupPlan({ work, bar = 0, max = 0, step = 5, def, custom, lift } = {}) {
     const c = parseWarmup(custom), d = warmupDefaultOf(def);
     if (c && (c.kind === "none" || c.kind === "bad")) return [];
     const fit = (w) => { if (!(work > 0)) return w; let x = ceilTo(w, step); if (x >= work) x = Math.floor(w / step + 1e-9) * step; return x; };
@@ -294,7 +308,7 @@
       return work > 0 || c.steps.every((st) => typeof st.w === "number" || st.w === "bar") ? out : [];
     }
     if (!(work > 0)) return [];
-    const start = c && c.kind === "start" ? c.start : bar;
+    const start = c && c.kind === "start" ? c.start : Math.max(bar, deadliftStart(lift, work, step));
     if (!(work > start)) return [];
     const reps = c && c.kind === "reps" ? c.reps : max > 0 && work >= (max * d.heavyAt) / 100 ? d.heavyReps : d.reps, n = reps.length;
     for (let i = 0; i < n; i++) add(i === 0 ? start : fit(start + ((work - start) * i) / n), reps[i]);
@@ -307,7 +321,7 @@
   // **bold** in coach notes; everything else is escaped.
   const richText = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
 
-  const api = { guessBarbell, DEFAULT_BANDS, pickProgram, textWarmup, dayActive, isOff, WARMUP_DEFAULT, warmupDefaultOf, parseWarmup, warmupPlan, moveKey, movedDate, parsePrescription, parseLoad, prescriptionText, groupText, loadText, formatText, compile, dayDate, mmss, WEEKDAYS, ceilTo, roundStep, est1RM, targetOf, pctOf, richText };
+  const api = { isDeadlift, groupSets, guessBarbell, DEFAULT_BANDS, pickProgram, textWarmup, dayActive, isOff, WARMUP_DEFAULT, warmupDefaultOf, parseWarmup, warmupPlan, moveKey, movedDate, parsePrescription, parseLoad, prescriptionText, groupText, loadText, formatText, compile, dayDate, mmss, WEEKDAYS, ceilTo, roundStep, est1RM, targetOf, pctOf, richText };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PPProgram = api;
 })(typeof window !== "undefined" ? window : globalThis);

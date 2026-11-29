@@ -234,3 +234,4 @@ table.maxt { width: 100%; border-collapse: collapse; font-size: 14px; }
 .pill.good { background: rgba(46,139,87,.18); color: #2e7d4f; }
 @media (prefers-color-scheme: dark) { .pill.good { color: #6fcf97; } }
 .ccard.archived { opacity: .75; }
+.sess-line { min-height: 5.2em; max-height: 9em; resize: vertical; overflow-y: auto; white-space: pre-wrap; line-height: 1.35; }

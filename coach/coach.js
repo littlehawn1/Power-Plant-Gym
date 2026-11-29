@@ -344,7 +344,7 @@ function renderClients() {
 }
 
 function setsText(e) {
-  return (e.sets || []).filter((x) => x.t !== "w").map((x) => [x.band ? (x.r ? `${x.r} @ ${x.band} band` : `${x.band} band`) : x.w ? (x.r ? `${x.r} @ ${x.w}` : `${x.w} lb`) : x.r ? x.r + " reps" : "", x.d ? x.d + "yd" : "", x.s ? mmss(x.s) : "", x.h ? x.h + "in" : ""].filter(Boolean).join(" ")).join(", ");
+  return P.groupSets((e.sets || []).filter((x) => x.t !== "w").map((x) => [x.band ? (x.r ? `${x.r} @ ${x.band} band` : `${x.band} band`) : x.w ? (x.r ? `${x.r} @ ${x.w}` : `${x.w} lb`) : x.r ? x.r + " reps" : "", x.d ? x.d + "yd" : "", x.s ? mmss(x.s) : "", x.h ? x.h + "in" : ""].filter(Boolean).join(" "))).join(", ");
 }
 const rxStr = (e) => (typeof e.rx === "string" ? e.rx : e.rx ? P.prescriptionText(e.rx) : "");
 // What a coach should notice in a finished workout: PRs and new maxes, missed reps or sets, pain.
@@ -805,7 +805,7 @@ function wuPreview(p, b, text) {
   const rx = P.parsePrescription((b.weeks || []).find((x) => x && x.trim()) || ""), g = (rx.groups || []).find((x) => x.load);
   const work = g && g.load.t === "pct" && max ? P.pctOf(max, g.load.v, "lb") : g && g.load.t === "lb" ? g.load.v : 0;
   if (!work) return pw && pw.kind === "list" && pw.steps.every((x) => typeof x.w === "number") ? `Warm-up: ${wuText(P.warmupPlan({ work: 0, custom, def: db.warmupDefault }))}` : "The app works out the weights from the working weight on the day.";
-  return `Week 1 at ${fmtW(work)}${max ? ` (max ${fmtW(max)})` : ""}, 45 lb bar: ${esc(wuText(P.warmupPlan({ work, bar: 45, max, step: 5, def: db.warmupDefault, custom })))}`;
+  return `Week 1 at ${fmtW(work)}${max ? ` (max ${fmtW(max)})` : ""}, 45 lb bar: ${esc(wuText(P.warmupPlan({ work, bar: 45, max, step: 5, def: db.warmupDefault, custom, lift: exMeta(b.ex).name })))}`;
 }
 function openSettings(bi) { UI.editing = bi; const p = prog(cur()), b = p.days[UI.day].blocks[bi]; openModal(settingsHTML(p, b)); }
 const cur = () => (location.hash.match(/^#program-(.+)$/) || [])[1];
@@ -869,11 +869,11 @@ function setsFor(text, ex, c, b, p, bi) {
   let wuHTML = "";
   if (bi != null && editable) {
     const ownWu = String((b.wu || [])[w] || "").trim(), dayWu = ownWu || (tw ? tw.warmup : ""), on = dayWu ? !NOWU.test(dayWu) : !!(b.warmupSets || (b.warmup && !NOWU.test(b.warmup)));
-    const plan = on && top ? P.warmupPlan({ work: top, bar: BAR, max, step: 5, def: db.warmupDefault, custom: dayWu || b.warmup }) : on && ownWu ? P.warmupPlan({ work: 0, custom: ownWu }) : [];
+    const plan = on && top ? P.warmupPlan({ work: top, bar: BAR, max, step: 5, def: db.warmupDefault, custom: dayWu || b.warmup, lift: exMeta(ex).name }) : on && ownWu ? P.warmupPlan({ work: 0, custom: ownWu }) : [];
     wuHTML = `<div class="wu-box"><div class="row"><label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" class="wu-on" data-row="${bi}" ${on ? "checked" : ""}> <b>Warm-up sets</b></label><span class="grow"></span>${ownWu ? `<button class="btn small ghost" data-act="wu-auto" data-row="${bi}">Back to automatic</button>` : on ? `<span class="sub">${tw ? `from your text (${esc(tw.warmup)}), ` : "automatic, "}up to ${top ? top + " lb" : "the working weight"} · ${BAR} lb bar</span>` : ""}</div>
       ${on ? plan.map((x, k) => `<div class="ssr wu ed-wu" data-row="${bi}"><span class="sub num">W${k + 1}</span><span><input class="in num wu-in" data-wu="r" value="${x.r}" size="4"> reps</span><span><input class="in num wu-in" data-wu="w" inputmode="decimal" value="${x.w}" size="5"> lb${max ? ` <span class="sub">${Math.round((x.w / max) * 100)}%</span>` : ""}</span><button class="icon ss-x" data-act="wu-del" title="Remove this warm-up set">×</button></div>`).join("") + `<button class="btn small ghost" data-act="wu-add" data-row="${bi}">+ Warm-up set</button>${!plan.length && !top ? `<span class="sub"> Needs a working weight to work them out.</span>` : ""}` : ""}</div>`;
   } else if (bi == null || !editable) {
-    const wu = b && (b.warmupSets || (b.warmup && !NOWU.test(b.warmup))) && top ? P.warmupPlan({ work: top, bar: BAR, max, step: 5, def: db.warmupDefault, custom: b.warmup }) : [];
+    const wu = b && (b.warmupSets || (b.warmup && !NOWU.test(b.warmup))) && top ? P.warmupPlan({ work: top, bar: BAR, max, step: 5, def: db.warmupDefault, custom: b.warmup, lift: exMeta(ex).name }) : [];
     if (wu.length) wuHTML = `<div class="ssr wu"><span class="sub">Warm-up</span><span class="num">${esc(wu.map((x) => `${x.r} @ ${x.w}`).join(", "))}</span><span class="sub">${BAR} lb bar</span></div>`;
   }
   const head = asText && editable ? `<div class="sub">The client reads your text above as written.${rowsTxt ? ` These sets are what their app logs for this day <button class="btn small ghost" data-act="ss-reset" data-row="${bi}">Use the sets from the text</button>` : " Below is what their app sets up to log; change any number, or remove sets that aren’t working sets."}</div>`
@@ -935,7 +935,7 @@ function sessionHTML(drag) {
   const box = (b, bi) => {
     const cell = (b.weeks || [])[w] || "", m = exMeta(b.ex), lab = labels[bi];
     return `<div class="sess-ex${cell.trim() ? "" : " off"}"><div class="row"><b class="grow">${lab ? `<span class="glabel">${esc(lab.label)}</span> ` : ""}${esc(m.name)}</b>${b.rest ? `<span class="sub">rest ${mmss(b.rest)}</span>` : ""}</div>
-      <input class="in" data-sess="${bi}" value="${esc(cell)}" placeholder="e.g. 3x5 @80% · 4x8 @135 · 3x10 @RPE8 · blank = not this day">
+      <textarea class="in sess-line" data-sess="${bi}" rows="4" placeholder="e.g. 3x5 @80% · 4x8 @135 · 3x10 @RPE8 · blank = not this day">${esc(cell)}</textarea>
       <div id="ss-${bi}">${setsFor(cell, b.ex, c, b, p, bi)}</div></div>`;
   };
   const rows = day.blocks.map((b, bi) => (inDay(b) ? box(b, bi) : "")).join(""), others = day.blocks.map((b, bi) => (inDay(b) ? "" : box(b, bi))).join("");
@@ -1235,7 +1235,7 @@ document.addEventListener("change", (ev) => {
   if (t.classList && t.classList.contains("wu-on") && UI.sess) { const bi = +t.dataset.row, { b } = sessBlock(bi);
     if (!t.checked) sessSaveWu(bi, "none"); else if (b.warmupSets || (b.warmup && !NOWU.test(b.warmup)) || P.textWarmup((b.weeks || [])[sessBlock(bi).w], [])) sessSaveWu(bi, null); else { // switch on for this day: start from the gym's automatic warm-up for the heaviest set
       const ws = [...document.querySelectorAll(`.ssr.ed[data-row="${bi}"] [data-ss="w"]`)].map((x) => +x.value || 0), top = Math.max(0, ...ws), c2 = client(sessBlock(bi).p2.clientId), m = c2 && c2.maxes[b.ex] ? P.targetOf(c2.maxes[b.ex], UNITS) : 0;
-      const plan = top ? P.warmupPlan({ work: top, bar: BAR, max: m, step: 5, def: db.warmupDefault }) : [];
+      const plan = top ? P.warmupPlan({ work: top, bar: BAR, max: m, step: 5, def: db.warmupDefault, lift: exMeta(b.ex).name }) : [];
       sessSaveWu(bi, plan.length ? plan.map((x) => `${x.w}x${x.r}`).join(", ") : `${BAR}x5`); } return; }
   if (t.id === "sc-client" && UI.sched) { UI.sched.cid = t.value; schedRedraw(); return; }
   if (t.id === "sc-start" && UI.sched) { UI.sched.start = t.value; schedRedraw(); return; }

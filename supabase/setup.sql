@@ -208,6 +208,13 @@ create policy "clients manage own workouts" on public.workouts for all
   using (client_id = auth.uid()) with check (client_id = auth.uid());
 drop policy if exists "coaches read workouts" on public.workouts;
 create policy "coaches read workouts" on public.workouts for select using (public.is_coach());
+-- a coach can record a workout for a client during a session, and fix one
+drop policy if exists "coaches log workouts" on public.workouts;
+create policy "coaches log workouts" on public.workouts for insert
+  with check (public.is_coach() and exists (select 1 from public.profiles p where p.id = client_id and p.role = 'client'));
+drop policy if exists "coaches update workouts" on public.workouts;
+create policy "coaches update workouts" on public.workouts for update
+  using (public.is_coach()) with check (public.is_coach() and exists (select 1 from public.profiles p where p.id = client_id and p.role = 'client'));
 
 -- maxes: coaches do everything; a client reads their own and reports a 5RM through report_5rm()
 drop policy if exists "coaches manage maxes" on public.client_maxes;

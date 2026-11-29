@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.9.1";
+const APP_VERSION = "0.9.2";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -476,7 +476,7 @@ function startWorkout(rid) {
 function warmupSets(it) {
   const e = getEx(it.ex), ws = it.sets.filter((x) => x.t === "n" && +x.w > 0).map((x) => +x.w);
   const W = ws.length ? Math.max(...ws) : +e.weight || 0, pr = program();
-  return PP.warmupPlan({ work: W, bar: e.barWeight || 0, max: maxFor(it.ex), step: smallStep(e.kind), def: pr && pr.warmupDefault, custom: it.rx && it.rx.warmup })
+  return PP.warmupPlan({ work: W, bar: e.barWeight || 0, max: maxFor(it.ex), step: smallStep(e.kind), def: pr && pr.warmupDefault, custom: it.rx && it.rx.warmup, lift: e.name })
     .map(({ w, r }) => ({ t: "w", w, r, done: false }));
 }
 // Reopen a finished workout to fix mistakes. It opens like a workout in progress; "Save changes" puts it back in place.
@@ -988,7 +988,7 @@ function renderSummary() {
   const lines = sm.results.map((r) => {
     if (r.skipped) return `<div class="line"><span>${esc(r.name)}</span><span class="pill">Skipped</span></div>`;
     const e = getEx(r.ex);
-    const sets = r.sets.map((x) => setText(e, x)).join(", ");
+    const sets = PP.groupSets(r.sets.map((x) => setText(e, x))).join(", ");
     let pill = "";
     if (r.rx) pill = `<span class="pill">Coach: ${esc(rxText(r.rx))}</span>`;
     else if (r.track === "wr") pill = r.outcome === "up" ? `<span class="pill good">Next: ${esc(weightLabel(e, r.next))}</span>`
@@ -1220,7 +1220,7 @@ function renderHistory() {
   const items = S.workouts.slice(0, 60).map((w) => {
     const lines = (w.exercises || []).map((raw) => {
       const e = wEx(raw);
-      const sets = e.sets.map((x) => { const t = setText(e, x); return x.t === "w" ? `<span class="sub">${esc(t)}</span>` : e.track === "wr" && x.r < e.repsMin ? `<span class="x">${esc(t)}</span>` : esc(t); }).join(", ");
+      const sets = PP.groupSets(e.sets.map((x) => { const t = setText(e, x); return x.t === "w" ? `<span class="sub">${esc(t)}</span>` : e.track === "wr" && x.r < e.repsMin ? `<span class="x">${esc(t)}</span>` : esc(t); })).join(", ");
       return `<div class="log-line" style="grid-template-columns:minmax(0,1fr)"><span><b>${esc(e.name)}</b> <span class="reps">${sets}</span>${e.note ? `<br><span class="sub">“${esc(e.note)}”</span>` : ""}</span></div>`;
     }).join("");
     const confirming = S.ui.confirm === "del:" + w.id;
