@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.9.2";
+const APP_VERSION = "0.9.3";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -256,10 +256,14 @@ const dateLabel = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday
 const uid = (p = "w") => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40) || "x";
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+// ?coach=<client id> (or ?coach to pick one): a coach recording a client's session on their own phone (QA-012).
+const COACH_Q = (location.search.match(/[?&]coach(?:=([^&#]*))?/) || [])[0] ? decodeURIComponent((location.search.match(/[?&]coach=([^&#]*)/) || [])[1] || "") : null;
+let COACH_CID = COACH_Q && /^[0-9a-f-]{36}$/i.test(COACH_Q) ? COACH_Q : null;
+const coachKey = (k) => (k === "pp1.state" && COACH_CID ? `pp1c.${COACH_CID}.state` : k === "pp1.cpending" && COACH_CID ? `pp1c.${COACH_CID}.pending` : null);
+const lsGet = (k) => { if (COACH_Q !== null) { const ck = coachKey(k); if (!ck) return null; k = ck; } try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 // ?preview=1: a coach looking at a client's app from the dashboard. Nothing is saved or sent.
 const PREVIEW = /[?&]preview=1\b/.test(location.search);
-const lsSet = (k, v) => { if (PREVIEW) return true; try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const lsSet = (k, v) => { if (PREVIEW) return true; if (COACH_Q !== null) { const ck = coachKey(k); if (!ck) return true; k = ck; } try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const e1rm = (w, r) => (w > 0 && r > 0 && r <= 12 ? w * (1 + r / 30) : 0);
 
@@ -309,6 +313,7 @@ const S = {
 };
 
 function load() {
+  if (COACH_Q !== null) { S.state = normalize(COACH_CID ? lsGet("pp1.state") : null); S.workouts = []; S.days = {}; S.program = PPSample.program(); S.coachReady = false; return; }
   if (PREVIEW) { // what the dashboard handed over: the client's program (with maxes) and their logged workouts
     let pv = null; try { pv = JSON.parse(localStorage.getItem("ppc1.preview")); } catch {}
     S.state = normalize({ units: (pv && pv.units) || "lb", rm5: (pv && pv.rm5) || {} });
@@ -328,7 +333,7 @@ function saveState() {
   saveTimer = setTimeout(() => { if (!lsSet("pp1.state", S.state)) warnStorage(); }, 150);
   stateChanged();
 }
-function saveWorkouts() { if (!lsSet("pp1.workouts", S.workouts)) warnStorage(); cloudSoon(); }
+function saveWorkouts() { if (COACH_Q !== null) { coachPush(); return; } if (!lsSet("pp1.workouts", S.workouts)) warnStorage(); cloudSoon(); }
 function saveDays() { if (!lsSet("pp1.days", S.days)) warnStorage(); stateChanged(); }
 function warnStorage() { if (!storageWarned) { storageWarned = true; toast("Couldn’t save to this device. Make a backup in Setup and free some space."); } }
 window.addEventListener("pagehide", () => { if (CL.leaving) return; clearTimeout(saveTimer); lsSet("pp1.state", S.state); });
@@ -530,7 +535,7 @@ function finishWorkout() {
   }
   const minutes = Math.round((Date.now() - Date.parse(a.startedAt)) / 60000);
   const w = {
-    id: uid(), v: 3, date: a.startedAt, name: a.name, routine: a.routine, prog: a.prog || null, minutes, units: S.state.units, note: a.note || "",
+    id: uid(), v: 3, ...(S.coachMe ? { recordedBy: S.coachMe.name, recordedById: S.coachMe.id } : {}), date: a.startedAt, name: a.name, routine: a.routine, prog: a.prog || null, minutes, units: S.state.units, note: a.note || "",
     exercises: a.items.filter((it) => (it.q ? (it.answer || "").trim() : it.sets.some((x) => x.done))).map((it) => {
       const e = getEx(it.ex);
       if (it.q) return { ex: it.ex, name: e.name, kind: "question", question: true, answer: it.answer.trim(), sets: [] };
@@ -903,7 +908,7 @@ function renderWorkout() {
     : S.ui.confirm === "finish"
     ? `<div class="panel"><b>Finish with unchecked sets?</b><span class="sub">Unchecked working sets on exercises you started count as missed. Exercises with no checked sets are skipped.</span><div class="row end"><button class="btn ghost" data-act="confirm-no">Back</button><button class="btn primary" data-act="finish-yes">Finish</button></div></div>`
     : "";
-  return `${header(a.editing ? `Editing · ${dateLabel(a.startedAt)}` : `In progress · <span id="elapsed" class="num">${mmss((Date.now() - Date.parse(a.startedAt)) / 1000)}</span>`, esc(a.name), `${PREVIEW ? `<span class="sync cloud">Preview · not saved</span>` : `<span class="sync cloud" title="Every number you type is saved right away"><i></i>Saved on this phone</span>`}`)}
+  return `${header(a.editing ? `Editing · ${dateLabel(a.startedAt)}` : `In progress · <span id="elapsed" class="num">${mmss((Date.now() - Date.parse(a.startedAt)) / 1000)}</span>`, esc(a.name), `${PREVIEW ? `<span class="sync cloud">Preview · not saved</span>` : COACH_Q !== null ? `<span class="sync cloud">Saves to ${esc(S.coachClient ? S.coachClient.name : "client")}</span>` : `<span class="sync cloud" title="Every number you type is saved right away"><i></i>Saved on this phone</span>`}`)}
     ${coachChanged ? `<div class="msg action" style="align-self:stretch"><span class="grow">Your coach changed this workout after you started it.</span><button class="btn small primary" data-act="wk-refresh">Use the new version</button></div><p class="note">Exercises you’ve already ticked sets on keep what you logged.</p>` : ""}
     ${a.coachNote ? `<div class="coach-note">${PP.richText(a.coachNote)}</div>` : ""}${a.warmup ? `<div class="coach-note"><b>Warm-up:</b> ${PP.richText(a.warmup)}</div>` : ""}
     ${blocks.join("") || `<div class="empty">No exercises yet. Add your first one below.</div>`}
@@ -1009,7 +1014,7 @@ function renderSummary() {
   return `${hero}
     ${stats}${maxes}${prs}
     <section class="panel summary"><h2>Results</h2>${lines}</section>
-    ${sm.coach ? `<p class="note">${CL.user ? "Saved to your program. Your coach sees this workout and your notes." : "Saved to your program on this phone. Sign in so your coach sees your workouts."}</p>` : ""}
+    ${COACH_Q !== null ? `<p class="note">Saved to ${esc(S.coachClient ? S.coachClient.name : "the client")}’s account, recorded by you. It shows in their history and the coaches’ Feed.</p>` : sm.coach ? `<p class="note">${CL.user ? "Saved to your program. Your coach sees this workout and your notes." : "Saved to your program on this phone. Sign in so your coach sees your workouts."}</p>` : ""}
     <div class="row end"><button class="btn primary" data-act="summary-done">Done</button></div>`;
 }
 
@@ -1225,7 +1230,7 @@ function renderHistory() {
     }).join("");
     const confirming = S.ui.confirm === "del:" + w.id;
     return `<div class="log-item"><div class="hd"><b>${esc(wName(w))}</b><span class="sub">${dateLabel(w.date)}${w.minutes ? ` · ${w.minutes} min` : ""}</span></div>${lines}${w.note ? `<span class="sub">Note: ${esc(w.note)}</span>` : ""}
-      <div class="row end">${confirming ? `<span class="sub grow">Delete this entry? Weights won’t change.</span><button class="btn small ghost" data-act="confirm-no">Keep</button><button class="btn small danger" data-act="del-yes" data-id="${esc(w.id)}">Delete</button>` : `${CL.user ? `<button class="btn small ghost" data-act="fc" data-w="${esc(w.id)}">🎥 Form check</button>` : ""}<button class="btn small ghost" data-act="wedit" data-id="${esc(w.id)}">Edit</button><button class="btn small ghost" data-act="del" data-id="${esc(w.id)}">Delete</button>`}</div></div>`;
+      <div class="row end">${confirming ? `<span class="sub grow">Delete this entry? Weights won’t change.</span><button class="btn small ghost" data-act="confirm-no">Keep</button><button class="btn small danger" data-act="del-yes" data-id="${esc(w.id)}">Delete</button>` : `${CL.user ? `<button class="btn small ghost" data-act="fc" data-w="${esc(w.id)}">🎥 Form check</button>` : ""}<button class="btn small ghost" data-act="wedit" data-id="${esc(w.id)}">Edit</button>${COACH_Q !== null ? "" : `<button class="btn small ghost" data-act="del" data-id="${esc(w.id)}">Delete</button>`}`}${w.recordedBy ? `<span class="sub">Recorded by ${esc(w.recordedBy)}</span>` : ""}</div></div>`;
   }).join("");
   return `${header(`${S.workouts.length} workout${S.workouts.length === 1 ? "" : "s"} logged`, "Progress")}
     <section class="panel"><h2>Last 7 days</h2>
@@ -1385,6 +1390,7 @@ function confetti() {
   })(t0);
 }
 function render() {
+  if (COACH_Q !== null && !S.coachReady) { $("#app").innerHTML = S.coachPicker || `<div class="empty">Loading…</div>`; return; }
   const v = S.ui.view;
   document.querySelectorAll("nav.tabs a").forEach((a) => a.setAttribute("aria-current", a.dataset.tab === v ? "page" : "false"));
   const focusedId = document.activeElement && document.activeElement.id;
@@ -1423,7 +1429,10 @@ document.addEventListener("click", async (ev) => {
     case "pick": S.ui.pickRoutine = b.dataset.r; render(); break;
     case "start": startWorkout(b.dataset.r); break;
     case "start-free": startWorkout(null); break;
-    case "start-day": startCoachDay(+b.dataset.w, +b.dataset.d); break;
+    case "start-day": {
+      if (COACH_Q !== null) { const pr = program(), done = programDone(pr)[dayKey(+b.dataset.w, +b.dataset.d)]; if (done) { toast(`${S.coachClient.name} already has this workout logged (${dateLabel(done)}). Open it in Progress → History to change it.`); break; } }
+      startCoachDay(+b.dataset.w, +b.dataset.d); break; }
+    case "coach-pick": location.search = "?coach=" + encodeURIComponent(b.dataset.c); break;
     case "prog-sample": S.program = PPSample.program(); try { localStorage.removeItem("pp1.program"); } catch {} toast("Back to the sample program."); render(); break;
     case "open-day": S.ui.openDay = S.ui.openDay === b.dataset.k ? null : b.dataset.k; render(); break;
     case "wk-refresh": if (refreshActive()) { render(); toast("Updated to your coach’s latest version."); } break;
@@ -1516,6 +1525,7 @@ document.addEventListener("click", async (ev) => {
   }
 });
 document.addEventListener("input", (ev) => {
+  if (ev.target.id === "cpick-q") { const q = ev.target.value.trim().toLowerCase(); document.querySelectorAll(".cpick").forEach((b) => { b.hidden = q && !b.dataset.n.includes(q); }); return; }
   if (ev.target.dataset && ev.target.dataset.ans != null && S.state.active) { const it = S.state.active.items[+ev.target.dataset.ans]; if (it) { it.answer = ev.target.value; saveState(); } return; }
   const t = ev.target;
   if (t.dataset.f === "band" && S.state.active) { const x = S.state.active.items[+t.dataset.e]?.sets[+t.dataset.s]; if (x) { x.band = t.value; saveState(); } return; }
@@ -1736,6 +1746,61 @@ async function signOutNow() {
   location.hash = ""; location.reload();
 }
 
+/* ================= Coach mode (QA-012): a coach records a client's session on their phone ================= */
+async function startCoachMode() {
+  if (!Cloud || !Cloud.client()) { S.coachPicker = `<div class="empty">Can’t reach the gym’s account server. Check the connection and reload.</div>`; render(); return; }
+  const c = Cloud.client();
+  let s = await Cloud.session(); if (!s) s = await Cloud.authScreen({ app: APP_NAME, sub: "Coach sign-in: record a client’s workout." }); if (!s) return;
+  const me = await c.from("profiles").select("id,name,role").eq("id", s.user.id).maybeSingle();
+  if (me.error || !me.data || me.data.role !== "coach") { S.coachPicker = `<section class="panel"><h2>Coaches only</h2><p>This page records workouts for clients. ${esc(s.user.email || "This account")} isn’t on the gym’s coach list.</p></section>`; render(); return; }
+  S.coachMe = { id: me.data.id, name: me.data.name || "Coach" };
+  if (!COACH_CID) { // pick a client
+    let r = await c.from("profiles").select("id,name,email,archived").eq("role", "client").order("name"); if (r.error) r = await c.from("profiles").select("id,name,email").eq("role", "client").order("name");
+    const list = (r.data || []).filter((x) => !x.archived);
+    S.coachPicker = `${header("Coach mode", "Pick a client")}<section class="panel"><p class="sub">Their workout opens here; what you log saves to their account.</p>
+      <input class="text-in" id="cpick-q" placeholder="Search clients" autocomplete="off" style="width:100%;margin-bottom:8px">
+      <div id="cpick-list">${list.map((x) => `<button class="mrow cpick" data-act="coach-pick" data-c="${x.id}" data-n="${esc((x.name || x.email || "").toLowerCase())}" style="width:100%;text-align:left"><b>${esc(x.name || x.email)}</b></button>`).join("") || `<div class="empty">No clients yet.</div>`}</div></section>`;
+    render(); return;
+  }
+  const [cp, pr, mx, wo] = await Promise.all([
+    c.from("profiles").select("id,name,email").eq("id", COACH_CID).maybeSingle(),
+    c.from("programs").select("id,name,data,updated_at").eq("client_id", COACH_CID),
+    c.from("client_maxes").select("ex,rm5,rm1,target").eq("client_id", COACH_CID),
+    c.from("workouts").select("id,data").eq("client_id", COACH_CID).order("done_at", { ascending: false }).limit(5000),
+  ]);
+  if (cp.error || !cp.data) { S.coachPicker = `<div class="empty">Couldn’t load that client.</div>`; render(); return; }
+  S.coachClient = { id: cp.data.id, name: cp.data.name || cp.data.email || "Client" };
+  const progs = (pr.data || []).map((r) => ({ ...r.data, id: r.id, name: r.name || (r.data && r.data.name) || "Program", _at: r.updated_at }));
+  const pick = PP.pickProgram(progs, todayISO()), maxes = {};
+  for (const m of mx.data || []) { const o = {}; for (const k of ["rm5", "rm1", "target"]) if (m[k] != null && +m[k] > 0) o[k] = +m[k]; maxes[m.ex] = o; }
+  S.coachMaxes = maxes;
+  if (pick) { delete pick._at; S.program = { ...pick, maxes, sample: false, cloud: true }; } else S.program = { v: 2, id: "none", name: "No program yet", weeks: 1, schedule: "flexible", days: [], maxes };
+  S.workouts = (wo.data || []).map((r) => ({ ...(r.data || {}), id: r.id })).sort((x, y) => (x.date < y.date ? 1 : -1));
+  // anything recorded here that hadn't reached the server yet (no signal mid-session) goes in first
+  const pend = lsGet("pp1.cpending") || [];
+  for (const w of pend) if (!S.workouts.some((x) => x.id === w.id)) S.workouts.unshift(w);
+  S.cwsync = Object.fromEntries((wo.data || []).map((r) => [r.id, Cloud.hash({ ...(r.data || {}), id: r.id })]));
+  S.coachReady = true;
+  document.body.insertAdjacentHTML("afterbegin", `<div class="preview-bar coach-bar">Coaching <b>${esc(S.coachClient.name)}</b>: what you log saves to their account. <a class="btn small" href="?coach">Switch client</a></div>`);
+  render(); if (pend.length) coachPush();
+}
+async function coachPush() {
+  if (!COACH_CID || !S.coachReady) return;
+  const c = Cloud.client(), changed = S.workouts.filter((w) => S.cwsync[w.id] !== Cloud.hash(w));
+  lsSet("pp1.cpending", changed); if (!changed.length) return;
+  const { error } = await c.from("workouts").upsert(changed.map((w) => ({ id: w.id, client_id: COACH_CID, done_at: w.date, data: w })));
+  if (error) { toast(`Not saved to ${S.coachClient.name}’s account yet (${Cloud.friendly(error)}). It’s kept on this phone and will save when you’re back online.`); return; }
+  for (const w of changed) S.cwsync[w.id] = Cloud.hash(w);
+  lsSet("pp1.cpending", []);
+  // a new 5-rep max waits for the coach's OK, as it would from the client's own app
+  for (const w of changed) for (const m of w.maxes || []) {
+    const cur = S.coachMaxes[m.ex] || {}; if (cur.rm5 >= m.rm5) continue;
+    await c.from("client_maxes").upsert({ client_id: COACH_CID, ex: m.ex, rm5: m.rm5, pending: { rm5: m.rm5, suggested: m.suggested, at: new Date().toISOString() }, updated_at: new Date().toISOString() });
+    S.coachMaxes[m.ex] = { ...cur, rm5: m.rm5 };
+  }
+  toast(`Saved to ${S.coachClient.name}’s account.`);
+}
+window.addEventListener("online", () => { if (COACH_Q !== null) coachPush(); });
 async function startCloud() {
   if (!Cloud || !Cloud.client()) return; // the sign-in library couldn't load; keep working on this phone
   let s = await Cloud.session();
@@ -1855,5 +1920,5 @@ async function sendMessage() {
 /* ================= Boot ================= */
 load();
 route();
-if (!PREVIEW) startCloud();
+if (COACH_Q !== null) startCoachMode(); else if (!PREVIEW) startCloud();
 })();
