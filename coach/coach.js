@@ -343,15 +343,16 @@ function renderClients() {
     ${db.sample ? `<p class="sub">These are sample clients so you can try the dashboard. They’re saved only in this browser. <button class="btn small ghost" data-act="reset-sample">Start over with fresh sample data</button></p>` : ""}`;
 }
 
-function setsText(e) {
-  return P.groupSets((e.sets || []).filter((x) => x.t !== "w").map((x) => [x.band ? (x.r ? `${x.r} @ ${P.bandLabel(x.band)}` : P.bandLabel(x.band)) : x.w ? (x.r ? `${x.r} @ ${x.w}` : `${x.w} lb`) : x.r ? x.r + " reps" : "", x.d ? x.d + "yd" : "", x.s ? mmss(x.s) : "", x.h ? x.h + "in" : ""].filter(Boolean).join(" "))).join(", ");
+function setsText(e, units) { // weights logged in kg (the client's choice) are labelled kg
+  const kg = units === "kg";
+  return P.groupSets((e.sets || []).filter((x) => x.t !== "w").map((x) => [x.band ? (x.r ? `${x.r} @ ${P.bandLabel(x.band)}` : P.bandLabel(x.band)) : x.w ? (x.r ? `${x.r} @ ${x.w}${kg ? " kg" : ""}` : `${x.w} ${kg ? "kg" : "lb"}`) : x.r ? x.r + " reps" : "", x.d ? x.d + "yd" : "", x.s ? mmss(x.s) : "", x.h ? x.h + "in" : ""].filter(Boolean).join(" "))).join(", ");
 }
 // QA-015: this client's own past results for one exercise, newest first, for programming without leaving the editor.
 function exHistHTML(cid, ex, n = 8) {
   const c = client(cid), rows = [];
   for (const l of logsOf(cid)) { for (const e of l.exercises || []) if (e.ex === ex && !e.question && setsText(e)) { rows.push({ l, e }); break; } if (rows.length >= n) break; }
   if (!rows.length) return `<div class="sub exhist-none">${esc(c ? c.name : "This client")} hasn’t logged ${esc(exMeta(ex).name)} yet.</div>`;
-  return `<div class="exhist-list">${rows.map(({ l, e }) => `<div class="exhist-row"><span class="sub">${esc(dateLabel(l.date))}<br><span class="exhist-wk">${esc(l.name || "")}</span></span><span><span class="num">${esc(setsText(e))}</span>${rxStr(e) ? `<br><span class="sub">Planned: ${esc(rxStr(e))}</span>` : ""}${e.note ? `<div class="cnote exhist-note">“${esc(e.note)}”</div>` : ""}</span></div>`).join("")}</div>`;
+  return `<div class="exhist-list">${rows.map(({ l, e }) => `<div class="exhist-row"><span class="sub">${esc(dateLabel(l.date))}<br><span class="exhist-wk">${esc(l.name || "")}</span></span><span><span class="num">${esc(setsText(e, l.units))}</span>${rxStr(e) ? `<br><span class="sub">Planned: ${esc(rxStr(e))}</span>` : ""}${e.note ? `<div class="cnote exhist-note">“${esc(e.note)}”</div>` : ""}</span></div>`).join("")}</div>`;
 }
 const histOpen = new Set(); // which History boxes are open, kept across redraws
 const exHistBox = (cid, ex) => (cid && client(cid) ? `<details class="exhist" data-hk="${esc(cid + ":" + ex)}" ${histOpen.has(cid + ":" + ex) ? "open" : ""}><summary>History</summary>${exHistHTML(cid, ex)}</details>` : "");
@@ -386,7 +387,7 @@ function logCardInner(l, showClient) {
     ${f.any ? `<div class="flags">${f.pr.map((x) => `<span class="flag pr">PR · ${esc(x)}</span>`).join("")}${f.missed.map((x) => `<span class="flag miss">Missed · ${esc(x)}</span>`).join("")}${f.pain.map((x) => `<span class="flag pain">Pain · ${esc(x)}</span>`).join("")}</div>` : ""}
     ${l.note ? `<div class="cnote">“${esc(l.note)}”</div>` : ""}
     ${(() => { const fc = MS.list.filter((m) => m.workout_id === l.id && m.video_path); return fc.length ? `<a class="fcl" href="#client-${l.clientId}" data-act="open-conv" data-c="${l.clientId}">🎥 ${fc.length === 1 ? "Form-check video" : fc.length + " form-check videos"}${fc[0].ex ? ` · ${esc(exMeta(fc[0].ex).name)}` : ""}: open in messages</a>` : ""; })()}
-    ${(l.exercises || []).map((e) => e.question ? `<div class="wex q"><span><b>${esc(exMeta(e.ex).name || e.name)}</b></span><span class="cnote">“${esc(e.answer || "")}”</span></div>` : `<div class="wex"><span><b>${esc(exMeta(e.ex).name)}</b>${showClient ? "" : `<br><span class="rx">${esc(rxStr(e))}</span>`}</span><span class="num">${esc(setsText(e))}${e.note ? `<div class="cnote" style="margin-top:6px">“${esc(e.note)}”</div>` : ""}</span></div>`).join("")}
+    ${(l.exercises || []).map((e) => e.question ? `<div class="wex q"><span><b>${esc(exMeta(e.ex).name || e.name)}</b></span><span class="cnote">“${esc(e.answer || "")}”</span></div>` : `<div class="wex"><span><b>${esc(exMeta(e.ex).name)}</b>${showClient ? "" : `<br><span class="rx">${esc(rxStr(e))}</span>`}</span><span class="num">${esc(setsText(e, l.units))}${e.note ? `<div class="cnote" style="margin-top:6px">“${esc(e.note)}”</div>` : ""}</span></div>`).join("")}
   </article>`;
 }
 const logsOf = (cid) => db.logs.filter((l) => l.clientId === cid).sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -441,7 +442,7 @@ function calendarHTML(c) {
     for (const l of logs.filter((x) => !used.has(x.id) && x.date.slice(0, 10) === k)) { used.add(l.id); items.push({ title: l.name, status: "done extra", log: l }); } // logged, but not the workout scheduled that day
     cells.push(`<div class="cday${inMonth ? "" : " out"}${k === today ? " today" : ""}" data-date="${k}"><div class="cd-hd"><span>${d.getDate()}</span><button class="flagbtn${notes[k] ? " on" : ""}" data-act="daynote" data-c="${c.id}" data-d="${k}" title="${notes[k] ? esc(notes[k]) : "Add a private note (only coaches see it)"}" aria-label="Private note for ${k}">⚑</button></div>
       ${items.map((it) => `<div class="cw ${it.status}${it.drag ? " drag" : ""}"${it.drag ? ` draggable="true" data-drag="${it.drag}" data-act="wk-open" data-c="${c.id}" tabindex="0" role="button" title="Click to see and change this workout. Drag to move it."` : it.log ? ` data-act="log-open" data-l="${esc(it.log.id)}" tabindex="0" role="button" title="See what was logged"` : ""}><b>${esc(it.title)}${it.moved ? ` <span class="moved" title="Moved from its usual day">↷</span>` : ""}</b>${it.drag ? `<button class="cw-x" data-act="wk-off" data-drag="${it.drag}" title="Remove from calendar" aria-label="Remove ${esc(it.title)} from the calendar">×</button>` : ""}${it.note ? `<div class="cwn">${esc(it.note)}</div>` : ""}
-        ${it.log ? (it.log.exercises || []).map((e) => e.question ? `<div class="cx"><span class="ck y">?</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub">“${esc((e.answer || "").slice(0, 60))}${(e.answer || "").length > 60 ? "…" : ""}”</span></span></div>` : `<div class="cx"><span class="ck ${(e.sets || []).length ? "y" : "n"}">${(e.sets || []).length ? "✓" : "✗"}</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub num">${esc(setsText(e) || "–")}</span></span></div>`).join("")
+        ${it.log ? (it.log.exercises || []).map((e) => e.question ? `<div class="cx"><span class="ck y">?</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub">“${esc((e.answer || "").slice(0, 60))}${(e.answer || "").length > 60 ? "…" : ""}”</span></span></div>` : `<div class="cx"><span class="ck ${(e.sets || []).length ? "y" : "n"}">${(e.sets || []).length ? "✓" : "✗"}</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub num">${esc(setsText(e, it.log.units) || "–")}</span></span></div>`).join("")
           : (it.rx || []).map((x) => `<div class="cx"><span class="ck">${it.status === "missed" ? "✗" : "·"}</span><span>${esc(exMeta(x.ex).name)}</span></div>`).join("")}</div>`).join("")}
     </div>`);
   }

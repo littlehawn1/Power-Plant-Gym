@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.9.6";
+const APP_VERSION = "0.9.7";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -244,6 +244,11 @@ const SET_LABEL = { w: "W", d: "D", f: "F" };
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (n) => (Math.round((+n || 0) * 100) / 100).toString();
+// QA-008 units. Saved workouts keep the units they were logged in (w.units); they're converted for display, never rewritten.
+const KG = 0.45359237; // 1 lb in kg, exactly
+const conv = (v, from, to) => { v = +v; if (!v || !from || !to || from === to) return v; return from === "lb" ? v * KG : v / KG; };
+const r1 = (v) => Math.round(v * 10) / 10;
+const toLb = (v, u) => r1(conv(v, u || "lb", "lb"));
 const roundTo = (w, st) => (st > 0 ? Math.round(w / st) * st : w);
 const mmss = (sec) => { sec = Math.max(0, Math.round(+sec || 0)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`; };
 function parseTime(v) {
@@ -395,15 +400,20 @@ function nextRoutineAfter(id) { const rs = S.state.routines; const i = rs.findIn
 
 /* ================= History helpers ================= */
 // Normalizes logged exercises from all versions to { id, name, kind, muscle, track, repsMin, repsMax, note, sets:[{t,w,r,s,d}] }
-function wEx(e) {
+function wEx(e, w) {
   const id = e.ex || e.lift; const m = meta(id) || {};
   const base = { id, name: e.name || m.name || id, kind: e.kind || m.kind || "machine", muscle: e.muscle || m.muscle || "Other", track: e.track || m.track || "wr", fields: e.fields || null, better: m.better, repsMin: e.repsMin ?? e.reps ?? 5, repsMax: e.repsMax ?? e.reps ?? 5, note: e.note || "" };
   const sets = (e.sets || []).map((x) => (typeof x === "number" ? { t: "n", w: e.weight || 0, r: x } : x)).filter(Boolean);
+  const wu = (w && w.units) || "lb", u = S.state.units;
+  if (w && wu !== u) { // shown in today's units; the saved workout isn't touched
+    const dk = (m.dist || base.dist) === "short" ? 0.9144 : 1.609344, dv = (d) => (wu === "lb" ? d * dk : d / dk);
+    return { ...base, sets: sets.map((x) => ({ ...x, ...(+x.w ? { w: r1(conv(x.w, wu, u)) } : {}), ...(+x.d ? { d: Math.round(dv(+x.d) * 100) / 100 } : {}) })) };
+  }
   return { ...base, sets };
 }
 const wName = (w) => w.name || (w.type ? `5×5 ${w.type}` : "Workout");
 function lastSession(exId, before) {
-  for (const w of S.workouts) { if (before && w.date >= before) continue; for (const raw of w.exercises || []) { const e = wEx(raw); if (e.id === exId) return { date: w.date, ...e }; } }
+  for (const w of S.workouts) { if (before && w.date >= before) continue; for (const raw of w.exercises || []) { const e = wEx(raw, w); if (e.id === exId) return { date: w.date, ...e }; } }
   return null;
 }
 function setText(e, x) {
@@ -432,7 +442,7 @@ function records() {
   const out = {};
   const chron = [...S.workouts].reverse();
   for (const w of chron) for (const raw of w.exercises || []) {
-    const e = wEx(raw); if (!e.sets.length) continue;
+    const e = wEx(raw, w); if (!e.sets.length) continue;
     const r = out[e.id] || (out[e.id] = { id: e.id, name: e.name, track: e.track, kind: e.kind, better: e.better, dist: (meta(e.id) || {}).dist });
     if (e.track === "wr") {
       for (const x of e.sets) { if (x.t === "w") continue; const v = e1rm(x.w, x.r); if (v > (r.e1 || 0)) { r.e1 = v; r.e1Set = x; r.e1Date = w.date; } if ((x.w || 0) > (r.heavy?.w || 0) || ((x.w || 0) === (r.heavy?.w || 0) && x.r > (r.heavy?.r || 0))) { r.heavy = x; r.heavyDate = w.date; } if (isBW(e.kind) && x.r > (r.reps || 0)) { r.reps = x.r; r.repsDate = w.date; } }
@@ -490,7 +500,7 @@ function editWorkout(id) {
   const w = S.workouts.find((x) => x.id === id); if (!w) return;
   S.state.active = { editing: w.id, routine: w.routine || null, prog: w.prog || null, name: w.name, startedAt: w.date, note: w.note || "", restEndsAt: null, coachNote: "", warmup: "", cooldown: "",
     items: (w.exercises || []).map((e) => e.question ? { ex: e.ex, note: "", rx: null, group: null, fields: [], sets: [], q: true, answer: e.answer || "" }
-      : { ex: e.ex, note: e.note || "", rx: e.rx || null, group: e.group || null, fields: e.fields || null, sets: (e.sets || []).map((x) => ({ ...x, done: true })) }) };
+      : { ex: e.ex, note: e.note || "", rx: e.rx || null, group: e.group || null, fields: e.fields || null, sets: wEx(e, w).sets.map((x) => ({ ...x, done: true })) }) };
   S.ui.summary = null; S.ui.confirm = null; saveState(); location.hash = "#workout"; render(); window.scrollTo(0, 0);
 }
 function saveEdit(a) {
@@ -500,7 +510,7 @@ function saveEdit(a) {
     if (it.q) return { ex: it.ex, name: e.name, kind: "question", question: true, answer: it.answer.trim(), sets: [] };
     return { ex: it.ex, name: e.name, kind: e.kind, muscle: e.muscle, track: e.track, repsMin: e.repsMin, repsMax: e.repsMax, rx: it.rx || null, group: it.group || null, fields: it.fields || null, note: it.note || "", sets: it.sets.filter((x) => x.done).map(({ done, ...x }) => x) };
   });
-  const w = { ...old, note: a.note || "", exercises, edited: new Date().toISOString() };
+  const w = { ...old, units: S.state.units, note: a.note || "", exercises, edited: new Date().toISOString() };
   w.volume = Math.round(exercises.reduce((n, ex) => n + ex.sets.filter((x) => x.t !== "w").reduce((m, x) => m + (+x.w || 0) * (+x.r || 0), 0), 0));
   S.workouts = S.workouts.map((x) => (x.id === w.id ? w : x)); saveWorkouts();
   S.state.active = null; S.ui.confirm = null; releaseWake(); saveState();
@@ -664,7 +674,10 @@ function missedDays(pr) {
   return out;
 }
 // The max that percentages use: the coach's target max for this lift, then the client's own, then their 5RM ÷ 0.83, then logged history.
-const coachMax = (id) => (S.program && S.program.maxes && S.program.maxes[id]) || null;
+const coachMax = (id) => { // the coach's maxes are in lb; shown in the client's units
+  const m = (S.program && S.program.maxes && S.program.maxes[id]) || null; if (!m || S.state.units === "lb") return m;
+  const o = { ...m }; for (const k of ["rm5", "rm1", "target"]) if (+m[k] > 0) o[k] = r1(conv(m[k], "lb", "kg")); return o;
+};
 function maxFor(id) {
   const u = S.state.units, c = PP.targetOf(coachMax(id), u); if (c > 0) return c;
   const m = S.state.maxes[id]; if (m > 0) return m;
@@ -674,16 +687,18 @@ function maxFor(id) {
 const known5RM = (id) => S.state.rm5[id] || (coachMax(id) && coachMax(id).rm5) || 0;
 function rxLoadWeight(it) {
   const e = getEx(it.ex), L = it.load || { t: "none" };
-  if (L.t === "lb") return L.v;
+  if (L.t === "lb" || L.t === "kg") return rxW(L.v, L.t);
   if (L.t === "pct") { const m = maxFor(it.ex); if (m) return Math.max(e.kind === "barbell" ? e.barWeight : 0, PP.pctOf(m, L.v, S.state.units)); }
   const prev = lastSession(it.ex); const top = prev ? Math.max(0, ...prev.sets.filter((x) => x.t !== "w").map((x) => x.w || 0)) : 0;
   return top || e.weight;
 }
 function pctWeight(id, pct) { const e = getEx(id), m = maxFor(id); return m ? Math.max(e.kind === "barbell" ? e.barWeight : 0, PP.pctOf(m, pct, S.state.units)) : 0; }
+// A weight the coach wrote (in lb, or kg if they said so), in the client's units: to the nearest 0.5 kg / 1 lb when converted.
+function rxW(v, from) { const u = S.state.units; if (!v || from === u) return v; const x = conv(v, from, u); return u === "kg" ? Math.round(x * 2) / 2 : Math.round(x); }
 function lastTopWeight(id) { const prev = lastSession(id); return prev ? Math.max(0, ...prev.sets.filter((x) => x.t !== "w").map((x) => x.w || 0)) : 0; }
 function groupWeight(id, load) {
   if (!load) return lastTopWeight(id) || getEx(id).weight;
-  if (load.t === "lb" || load.t === "kg") return load.v;
+  if (load.t === "lb" || load.t === "kg") return rxW(load.v, load.t);
   if (load.t === "pct") return pctWeight(id, load.v) || lastTopWeight(id) || getEx(id).weight;
   if (load.t === "bw" || load.t === "top" || load.t === "band") return 0; // back-offs fill in once today's top set is logged
   return lastTopWeight(id) || getEx(id).weight;
@@ -692,10 +707,11 @@ function rxText(it, grouped) {
   if (it.groups) {
     const u = S.state.units;
     if (it.text) { // the coach's own words, plus the weights worked out from any percentages in them
-      const hints = it.groups.filter((g) => g.load && g.load.t === "pct").map((g) => { const w = pctWeight(it.ex, g.load.v), w2 = g.load.vMax ? pctWeight(it.ex, g.load.vMax) : 0; return w ? `${g.load.v}${g.load.vMax ? "–" + g.load.vMax : ""}% ≈ ${fmt(w)}${w2 ? "–" + fmt(w2) : ""} ${u}` : ""; }).filter(Boolean);
+      const hints = it.groups.filter((g) => g.load && g.load.t === "pct").map((g) => { const w = pctWeight(it.ex, g.load.v), w2 = g.load.vMax ? pctWeight(it.ex, g.load.vMax) : 0; return w ? `${g.load.v}${g.load.vMax ? "–" + g.load.vMax : ""}% ≈ ${fmt(w)}${w2 ? "–" + fmt(w2) : ""} ${u}` : ""; }).filter(Boolean)
+        .concat(it.groups.filter((g) => g.load && (g.load.t === "lb" || g.load.t === "kg") && g.load.t !== u).map((g) => `${fmt(g.load.v)}${g.load.vMax ? "–" + fmt(g.load.vMax) : ""} ${g.load.t} ≈ ${fmt(rxW(g.load.v, g.load.t))}${g.load.vMax ? "–" + fmt(rxW(g.load.vMax, g.load.t)) : ""} ${u}`));
       return [it.text, hints.length ? `(${hints.join(", ")})` : "", it.format ? PP.formatText(it.format) : "", it.rest && !grouped ? `rest ${mmss(it.rest)}` : ""].filter(Boolean).join(" · ");
     }
-    const parts = it.groups.map((g) => { let t = window.PPProgram.groupText(g); if (g.load && g.load.t === "pct") { const w = pctWeight(it.ex, g.load.v), w2 = g.load.vMax ? pctWeight(it.ex, g.load.vMax) : 0; if (w) t += ` ≈ ${fmt(w)}${w2 ? "–" + fmt(w2) : ""} ${u}`; } return t; });
+    const parts = it.groups.map((g) => { let t = window.PPProgram.groupText(g); if (g.load && g.load.t === "pct") { const w = pctWeight(it.ex, g.load.v), w2 = g.load.vMax ? pctWeight(it.ex, g.load.vMax) : 0; if (w) t += ` ≈ ${fmt(w)}${w2 ? "–" + fmt(w2) : ""} ${u}`; } else if (g.load && (g.load.t === "lb" || g.load.t === "kg") && g.load.t !== u) t += ` ≈ ${fmt(rxW(g.load.v, g.load.t))}${g.load.vMax ? "–" + fmt(rxW(g.load.vMax, g.load.t)) : ""} ${u}`; return t; });
     if (it.tempo) parts.push(`tempo ${it.tempo}`); if (it.pause) parts.push(`pause ${it.pause}`);
     if (it.format) parts.push(window.PPProgram.formatText(it.format));
     if (it.rest && !grouped) parts.push(`rest ${mmss(it.rest)}`);
@@ -705,7 +721,7 @@ function rxText(it, grouped) {
   let base = it.time ? `${it.sets} × ${mmss(it.time)}` : it.dist ? `${it.sets} × ${fmt(it.dist)} ${distUnit(e)}` : `${it.sets} × ${it.reps}${it.repsMax && it.repsMax !== it.reps ? "–" + it.repsMax : ""}`;
   let load = "";
   const hi = L.vMax ? "–" + fmt(L.vMax) : "";
-  if (L.t === "lb") load = `${fmt(L.v)}${hi} ${u}${e.kind === "dumbbell" ? " each" : ""}`;
+  if (L.t === "lb" || L.t === "kg") load = `${fmt(rxW(L.v, L.t))}${L.vMax ? "–" + fmt(rxW(L.vMax, L.t)) : ""} ${u}${e.kind === "dumbbell" ? " each" : ""}`;
   else if (L.t === "pct") { const m = maxFor(it.ex), w2 = L.vMax && m ? pctWeight(it.ex, L.vMax) : 0; load = `${fmt(L.v)}${hi}% of max${m ? ` ≈ ${fmt(rxLoadWeight(it))}${w2 ? "–" + fmt(w2) : ""} ${u}` : ""}`; }
   else if (L.t === "rpe") load = `RPE ${fmt(L.v)}${hi}`;
   return [base, load, it.rest && !grouped ? `rest ${mmss(it.rest)}` : ""].filter(Boolean).join(" · ");
@@ -1101,7 +1117,7 @@ function planDiff(e) {
   let reps = false, wt = false, band = false;
   work.forEach((x, i) => { const g = plan[Math.min(i, plan.length - 1)]; if (!g) return;
     if (g.reps && !g.amrap && x.r !== "" && x.r != null && (+x.r < g.reps || +x.r > (g.repsMax || g.reps))) reps = true;
-    if (g.load && (g.load.t === "lb" || g.load.t === "kg") && x.w && (+x.w < g.load.v || +x.w > (g.load.vMax || g.load.v))) wt = true;
+    if (g.load && (g.load.t === "lb" || g.load.t === "kg") && x.w) { const lo = conv(g.load.v, g.load.t, S.state.units), hi = conv(g.load.vMax || g.load.v, g.load.t, S.state.units); if (+x.w < lo - 0.6 || +x.w > hi + 0.6) wt = true; }
     if (g.load && g.load.t === "band" && x.band && PP.bandText(x.band).toLowerCase() !== PP.bandText(g.load.v).toLowerCase()) band = true; });
   if (reps) why.push("different reps"); if (wt) why.push("different weight"); if (band) why.push("different bands");
   return why;
@@ -1111,7 +1127,7 @@ function renderDoneW(w) {
   if (w.prog && pr && w.prog.id === pr.id && pr.weeks[w.prog.w]) day = (w.prog.did && pr.weeks[w.prog.w].days.find((x) => x.id === w.prog.did)) || pr.weeks[w.prog.w].days[w.prog.d] || null;
   const exs = (w.exercises || []).map((raw) => {
     if (raw.question) return `<div class="dw-ex"><b>${esc(raw.name || (meta(raw.ex) || {}).name || "Question")}</b><div class="dw-did">${esc(raw.answer || "(no answer)")}</div></div>`;
-    const e = { ...wEx(raw), rx: raw.rx || null }, warm = e.sets.filter((x) => x.t === "w"), work = e.sets.filter((x) => x.t !== "w"), why = planDiff(e);
+    const e = { ...wEx(raw, w), rx: raw.rx || null }, warm = e.sets.filter((x) => x.t === "w"), work = e.sets.filter((x) => x.t !== "w"), why = planDiff(e);
     const did = PP.groupSets(work.map((x) => setText(e, x))).join(", ");
     return `<div class="dw-ex${why.length ? " diff" : ""}"><div class="row"><b class="grow">${raw.group ? `<span class="glabel">${esc(String(raw.group))}</span> ` : ""}${esc(e.name)}</b>${why.length ? `<span class="pill chg">Changed</span>` : e.rx ? `<span class="pill good">As planned</span>` : ""}</div>
       ${e.rx ? `<div class="dw-plan"><span class="dw-k">Planned</span> ${PP.richText(rxText(e.rx))}</div>${e.rx.note ? `<div class="rx-note">${PP.richText(e.rx.note)}</div>` : ""}` : ""}
@@ -1175,7 +1191,7 @@ function renderInfo(id) {
 // Every logged session of one exercise: the numbers.
 function exHistoryHTML(id) {
   const rows = [];
-  for (const w of S.workouts) for (const raw of w.exercises || []) { const e = wEx(raw); if (e.id === id && e.sets.length) rows.push({ w, e }); }
+  for (const w of S.workouts) for (const raw of w.exercises || []) { const e = wEx(raw, w); if (e.id === id && e.sets.length) rows.push({ w, e }); }
   if (!rows.length) return `<div class="empty">No sessions logged for this exercise yet.</div>`;
   const best = records()[id];
   return `${best ? `<div class="msg action" style="align-self:stretch"><span><b>Best:</b> ${esc(recordText(best))}</span></div>` : ""}<div class="hist">${rows.slice(0, 80).map(({ w, e }) => `<div class="hrow"><span class="sub">${dateLabel(w.date)}</span><span class="num">${e.sets.map((x) => x.t === "w" ? `<span class="sub">${esc(setText(e, x))}</span>` : esc(setText(e, x))).join(", ")}</span></div>`).join("")}</div>`;
@@ -1183,7 +1199,7 @@ function exHistoryHTML(id) {
 // The client's own notes: a pinned one shown in every workout, plus every note they wrote on this exercise.
 function exNotesHTML(id) {
   const past = [];
-  for (const w of S.workouts) for (const raw of w.exercises || []) { const e = wEx(raw); if (e.id === id && e.note) past.push({ d: w.date, n: e.note }); }
+  for (const w of S.workouts) for (const raw of w.exercises || []) { const e = wEx(raw, w); if (e.id === id && e.note) past.push({ d: w.date, n: e.note }); }
   return `<label class="sub" for="pin-note"><b>Pinned note</b>: shows on this exercise in every workout (e.g. “Use the big orange handle”).</label>
     <textarea class="ex-note" id="pin-note" data-pin="${esc(id)}" rows="2" placeholder="Seat height, grip, which handle, cues…">${esc(S.state.exNotes[id] || "")}</textarea>
     <h3>Past notes</h3>${past.length ? `<div class="hist">${past.slice(0, 80).map((x) => `<div class="hrow"><span class="sub">${dateLabel(x.d)}</span><span>${esc(x.n)}</span></div>`).join("")}</div>` : `<div class="empty">Notes you add to this exercise during a workout show up here.</div>`}`;
@@ -1237,7 +1253,7 @@ function addExerciseTo(target, id) {
 function sessionPoints(exId) {
   const pts = [];
   for (const w of S.workouts) for (const raw of w.exercises || []) {
-    const e = wEx(raw); if (e.id !== exId || !e.sets.length) continue;
+    const e = wEx(raw, w); if (e.id !== exId || !e.sets.length) continue;
     const v = e.track === "wr" ? (isBW(e.kind) && !e.sets.some((x) => x.w > 0) ? Math.max(...e.sets.map((x) => x.r || 0)) : Math.max(0, ...e.sets.filter((x) => x.t !== "w").map((x) => e1rm(x.w, x.r))))
       : e.track === "time" ? (e.better === "lower" ? Math.min(...e.sets.map((x) => x.s || 1e9)) : Math.max(...e.sets.map((x) => x.s || 0)))
       : e.track === "dt" ? Math.max(...e.sets.map((x) => x.d || 0)) : Math.max(...e.sets.map((x) => x.w || 0));
@@ -1264,13 +1280,13 @@ function lineChart(pts, opts) {
 }
 function weeklySets() {
   const since = Date.now() - 7 * 864e5, m = {};
-  for (const w of S.workouts) { if (Date.parse(w.date) < since) continue; for (const raw of w.exercises || []) { const e = wEx(raw); if (e.track !== "wr") continue; m[e.muscle] = (m[e.muscle] || 0) + e.sets.filter((x) => x.t !== "w" && x.r > 0).length; } }
+  for (const w of S.workouts) { if (Date.parse(w.date) < since) continue; for (const raw of w.exercises || []) { const e = wEx(raw, w); if (e.track !== "wr") continue; m[e.muscle] = (m[e.muscle] || 0) + e.sets.filter((x) => x.t !== "w" && x.r > 0).length; } }
   return m;
 }
 function renderHistory() {
   const u = S.state.units;
   const logged = new Map();
-  for (const w of S.workouts) for (const raw of w.exercises || []) { const e = wEx(raw); if (!logged.has(e.id)) logged.set(e.id, e.name); }
+  for (const w of S.workouts) for (const raw of w.exercises || []) { const e = wEx(raw, w); if (!logged.has(e.id)) logged.set(e.id, e.name); }
   if (!S.ui.chartEx || !logged.has(S.ui.chartEx)) S.ui.chartEx = logged.keys().next().value || null;
   const opts = [...logged.entries()].map(([id, n]) => `<option value="${esc(id)}" ${id === S.ui.chartEx ? "selected" : ""}>${esc(n)}</option>`).join("");
   const ce = S.ui.chartEx ? (meta(S.ui.chartEx) ? getEx(S.ui.chartEx) : wEx({ ex: S.ui.chartEx })) : null;
@@ -1282,7 +1298,7 @@ function renderHistory() {
   const recHTML = rec.map((r) => `<div class="rec"><span class="nm">${esc(r.name)}</span><span class="sub">${dateLabel(r.e1Date || r.repsDate || r.bestDate || Date.now()).replace(/^\w+, /, "")}</span><b class="num">${esc(recordText(r))}</b></div>`).join("");
   const items = S.workouts.slice(0, 60).map((w) => {
     const lines = (w.exercises || []).map((raw) => {
-      const e = wEx(raw);
+      const e = wEx(raw, w);
       const sets = PP.groupSets(e.sets.map((x) => { const t = setText(e, x); return x.t === "w" ? `<span class="sub">${esc(t)}</span>` : e.track === "wr" && x.r < e.repsMin ? `<span class="x">${esc(t)}</span>` : esc(t); })).join(", ");
       return `<div class="log-line" style="grid-template-columns:minmax(0,1fr)"><span><b>${esc(e.name)}</b> <span class="reps">${sets}</span>${e.note ? `<br><span class="sub">“${esc(e.note)}”</span>` : ""}</span></div>`;
     }).join("");
@@ -1355,13 +1371,13 @@ async function importFood(files) {
     } else ingestCSV(f.name, await f.text(), out);
   }
   for (const [d, t] of Object.entries(out.food)) { const r = Math.round; S.days[d] = { ...(S.days[d] || {}), kcal: r(t.kcal), protein: r(t.protein), carbs: r(t.carbs), fat: r(t.fat), fiber: r(t.fiber), sodium: r(t.sodium) }; }
-  for (const [d, w] of Object.entries(out.weights)) S.days[d] = { ...(S.days[d] || {}), weight: Math.round(w * 10) / 10 };
+  for (const [d, w] of Object.entries(out.weights)) S.days[d] = { ...(S.days[d] || {}), weight: Math.round(w * 10) / 10, wu: S.state.units };
   saveDays();
   return { foodDays: Object.keys(out.food).length, weightDays: Object.keys(out.weights).length };
 }
 function recentDays(n) { const cutoff = new Date(Date.now() - n * 864e5).toISOString().slice(0, 10); return Object.keys(S.days).filter((d) => d >= cutoff).sort(); }
 function foodStats(n = 7) { const ds = recentDays(n).filter((d) => S.days[d].kcal > 0); if (!ds.length) return null; const avg = (k) => Math.round(ds.reduce((s, d) => s + (S.days[d][k] || 0), 0) / ds.length); return { days: ds.length, kcal: avg("kcal"), protein: avg("protein") }; }
-function weightSeries(n = 90) { return recentDays(n).filter((d) => S.days[d].weight > 0).map((d) => ({ t: Date.parse(d), v: S.days[d].weight, d })); }
+function weightSeries(n = 90) { return recentDays(n).filter((d) => S.days[d].weight > 0).map((d) => ({ t: Date.parse(d), v: S.days[d].wu ? r1(conv(S.days[d].weight, S.days[d].wu, S.state.units)) : S.days[d].weight, d })); } // body weights keep the units they were logged in
 function renderBodyPanel() {
   const u = S.state.units, fs = foodStats(7), ws = weightSeries(90), lastW = ws[ws.length - 1];
   const w30 = weightSeries(30), delta = w30.length >= 2 ? w30[w30.length - 1].v - w30[0].v : null;
@@ -1407,7 +1423,7 @@ function renderSetup() {
         ${cm ? `<span class="mv"><b class="num">${fmt(cm)}</b><br><span class="sub">set by your coach</span></span>` : `<input id="max-${id}" type="text" inputmode="decimal" value="${st.maxes[id] ? fmt(st.maxes[id]) : ""}" placeholder="${maxFor(id) ? "~" + fmt(maxFor(id)) : "–"}" data-max="${id}" aria-label="${esc(getEx(id).name)} max">`}`; }).join("")}</div></section>` : ""}
     ${!standalone ? `<section class="panel"><h2>Install</h2>${installEvt ? `<span class="sub">Add Power Plant to your app drawer so it opens like any other app and works offline.</span><button class="btn primary" data-act="install">Install Power Plant</button>` : `<span class="sub">In Chrome, open the ⋮ menu and choose <b>Install app</b> (or Add to Home screen). Power Plant then shows up in your app drawer and works offline.</span>`}</section>` : ""}
     <section class="panel"><h2>Units and bars</h2>
-      <div class="field"><label>Units</label><div class="toggle" role="group" aria-label="Units"><button data-act="units" data-u="lb" aria-pressed="${u === "lb"}">lb</button><button data-act="units" data-u="kg" aria-pressed="${u === "kg"}">kg</button></div></div>
+      <div class="field"><label>Units</label><div class="toggle" role="group" aria-label="Units"><button data-act="units" data-u="lb" aria-pressed="${u === "lb"}">lb</button><button data-act="units" data-u="kg" aria-pressed="${u === "kg"}">kg</button></div><span class="note">${u === "kg" ? "Weights show in kilograms. Your coach writes programs in pounds; they’re converted for you (to the nearest 0.5 kg)." : "Power Plant uses pounds. Pick kg to see and enter weights in kilograms."} Switching doesn’t change anything you’ve logged.</span></div>
       <span class="sub">The gym’s bars and what each weighs (${u}). Pick the bar on any barbell exercise during a workout.</span>
       <div class="barlist">${st.bars.map((b, i) => `<input class="text-in" value="${esc(b.name)}" data-barname="${i}" aria-label="Bar name"><input class="text-in num" type="text" inputmode="decimal" value="${fmt(b.w)}" data-barw="${i}" aria-label="${esc(b.name)} weight in ${u}"><button class="icon-btn" data-act="bar-rm" data-i="${i}" aria-label="Remove ${esc(b.name)}" ${st.bars.length <= 1 ? "disabled" : ""}>✕</button>`).join("")}</div>
       <button class="btn small" data-act="bar-add">+ Add a bar</button>
@@ -1574,7 +1590,7 @@ document.addEventListener("click", async (ev) => {
     case "bw-save": {
       const v = parseFloat($("#bw")?.value);
       if (!isFinite(v) || v <= 0 || v > 1500) { toast("Enter your weight as a number first."); break; }
-      const d = todayISO(); S.days[d] = { ...(S.days[d] || {}), weight: Math.round(v * 10) / 10 }; saveDays(); toast(`Logged ${fmt(v)} ${st.units} for today.`); render(); break;
+      const d = todayISO(); S.days[d] = { ...(S.days[d] || {}), weight: Math.round(v * 10) / 10, wu: st.units }; saveDays(); toast(`Logged ${fmt(v)} ${st.units} for today.`); render(); break;
     }
     case "units": changeUnits(b.dataset.u); break;
     case "install": if (installEvt) { installEvt.prompt(); installEvt = null; } break;
@@ -1682,15 +1698,23 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && S.ui.info) closeInfo(); else if (ev.key === "Escape" && S.ui.picker) closePicker();
   if (ev.key === "Enter" && ev.target.tagName === "LABEL" && ev.target.htmlFor) $("#" + ev.target.htmlFor)?.click();
 });
+// QA-008: switching units converts the numbers this app keeps for planning (next weights, 5RMs, maxes, bars, an open workout).
+// Each converted number remembers what it was, so switching back gives the original exactly (no drift from rounding).
+// Logged workouts and body weights aren't changed: they keep the units they were saved in and are converted when shown.
 function changeUnits(nu) {
-  const st = S.state; if (st.units === nu) return;
-  const f = nu === "kg" ? 1 / 2.20462 : 2.20462;
-  for (const id of Object.keys(st.ex)) { const x = { ...st.ex[id] }; if (x.weight != null) x.weight = roundTo(x.weight * f, nu === "kg" ? 2.5 : 5); delete x.inc; st.ex[id] = x; }
-  if (st.active) for (const it of st.active.items) for (const x of it.sets) if (x.w != null) x.w = roundTo(x.w * f, nu === "kg" ? 2.5 : 5);
-  st.bar = nu === "kg" ? 20 : 45; st.trapBar = nu === "kg" ? 25 : 60; st.bars = defaultBars(nu); st.units = nu;
-  for (const k of Object.keys(st.rm5)) st.rm5[k] = roundTo(st.rm5[k] * f, nu === "kg" ? 2.5 : 5);
-  for (const k of Object.keys(st.maxes)) st.maxes[k] = roundTo(st.maxes[k] * f, nu === "kg" ? 2.5 : 5);
-  saveState(); render();
+  const st = S.state, ou = st.units; if (ou === nu) return;
+  const memo = st.cvMemo && st.cvMemo.u === nu ? st.cvMemo.v : {}, next = {};
+  const cv = (key, v, step) => { if (v == null || v === "" || !+v) return v; const m = memo[key]; if (m && m.shown === +v) return m.v;
+    const x = conv(+v, ou, nu), out = step ? roundTo(x, step) : r1(x); next[key] = { v: +v, shown: out }; return out; };
+  for (const id of Object.keys(st.ex)) { const x = { ...st.ex[id] }; if (x.weight != null) x.weight = cv("ex:" + id, x.weight, nu === "kg" ? 2.5 : 5); delete x.inc; st.ex[id] = x; }
+  if (st.active) st.active.items.forEach((it, i) => it.sets.forEach((x, j) => { if (x.w != null) x.w = cv(`a:${st.active.startedAt}:${i}:${j}`, x.w); }));
+  for (const k of Object.keys(st.rm5)) st.rm5[k] = cv("rm5:" + k, st.rm5[k]);
+  for (const k of Object.keys(st.maxes)) st.maxes[k] = cv("max:" + k, st.maxes[k]);
+  const barsBack = st.cvMemo && st.cvMemo.u === nu && st.cvMemo.bars;
+  next.__bars = { bars: st.bars, bar: st.bar, trapBar: st.trapBar };
+  if (barsBack) { st.bars = barsBack.bars; st.bar = barsBack.bar; st.trapBar = barsBack.trapBar; } else { st.bar = nu === "kg" ? 20 : 45; st.trapBar = nu === "kg" ? 25 : 60; st.bars = defaultBars(nu); }
+  const { __bars, ...vals } = next; st.cvMemo = { u: ou, v: vals, bars: __bars };
+  st.units = nu; saveState(); render();
 }
 
 /* ================= Service worker + updates ================= */
@@ -1742,7 +1766,7 @@ async function pushAll() {
       const { error } = await c.from("workouts").upsert(changed.map((w) => ({ id: w.id, client_id: uid, done_at: w.date, data: w })));
       if (error) throw error;
       for (const w of changed) {
-        if (!sync[w.id] && Date.now() - Date.parse(w.date) < RECENT) for (const m of w.maxes || []) await c.rpc("report_5rm", { p_ex: m.ex, p_rm5: m.rm5, p_suggested: m.suggested });
+        if (!sync[w.id] && Date.now() - Date.parse(w.date) < RECENT) for (const m of w.maxes || []) await c.rpc("report_5rm", { p_ex: m.ex, p_rm5: toLb(m.rm5, w.units), p_suggested: PP.ceilTo(toLb(m.suggested, w.units), 5) }); // the gym's maxes are in lb
         sync[w.id] = Cloud.hash(w);
       }
       lsSet("pp1.wsync", sync);
@@ -1864,9 +1888,9 @@ async function coachPush() {
   lsSet("pp1.cpending", []);
   // a new 5-rep max waits for the coach's OK, as it would from the client's own app
   for (const w of changed) for (const m of w.maxes || []) {
-    const cur = S.coachMaxes[m.ex] || {}; if (cur.rm5 >= m.rm5) continue;
-    await c.from("client_maxes").upsert({ client_id: COACH_CID, ex: m.ex, rm5: m.rm5, pending: { rm5: m.rm5, suggested: m.suggested, at: new Date().toISOString() }, updated_at: new Date().toISOString() });
-    S.coachMaxes[m.ex] = { ...cur, rm5: m.rm5 };
+    const cur = S.coachMaxes[m.ex] || {}, rm5 = toLb(m.rm5, w.units), sug = PP.ceilTo(toLb(m.suggested, w.units), 5); if (cur.rm5 >= rm5) continue;
+    await c.from("client_maxes").upsert({ client_id: COACH_CID, ex: m.ex, rm5, pending: { rm5, suggested: sug, at: new Date().toISOString() }, updated_at: new Date().toISOString() });
+    S.coachMaxes[m.ex] = { ...cur, rm5 };
   }
   toast(`Saved to ${S.coachClient.name}’s account.`);
 }
