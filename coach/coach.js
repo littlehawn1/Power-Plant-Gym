@@ -40,7 +40,7 @@ function migrate(d) {
   d.maxTemplates = d.maxTemplates || [{ id: "mt1", name: "Squat, bench, deadlift", lifts: ["squat", "bench", "deadlift"] }];
   d.dayNotes = d.dayNotes || {};
   d.warmupDefault = P.warmupDefaultOf(d.warmupDefault);
-  d.bands = Array.isArray(d.bands) && d.bands.length ? d.bands : P.DEFAULT_BANDS.slice();
+  d.bands = P.bandsOf(d.bands);
   if (!d.qMarked) { // TrueCoach check-in questions came in as exercises; mark them as questions once
     for (const e of Object.values(d.custom || {})) if (e && e.name && QRE.test(e.name.trim()) && e.kind !== "question") { e.kind = "question"; e.fields = []; d._qChanged = (d._qChanged || 0) + 1; }
     d.qMarked = true;
@@ -344,7 +344,7 @@ function renderClients() {
 }
 
 function setsText(e) {
-  return P.groupSets((e.sets || []).filter((x) => x.t !== "w").map((x) => [x.band ? (x.r ? `${x.r} @ ${x.band} band` : `${x.band} band`) : x.w ? (x.r ? `${x.r} @ ${x.w}` : `${x.w} lb`) : x.r ? x.r + " reps" : "", x.d ? x.d + "yd" : "", x.s ? mmss(x.s) : "", x.h ? x.h + "in" : ""].filter(Boolean).join(" "))).join(", ");
+  return P.groupSets((e.sets || []).filter((x) => x.t !== "w").map((x) => [x.band ? (x.r ? `${x.r} @ ${P.bandLabel(x.band)}` : P.bandLabel(x.band)) : x.w ? (x.r ? `${x.r} @ ${x.w}` : `${x.w} lb`) : x.r ? x.r + " reps" : "", x.d ? x.d + "yd" : "", x.s ? mmss(x.s) : "", x.h ? x.h + "in" : ""].filter(Boolean).join(" "))).join(", ");
 }
 const rxStr = (e) => (typeof e.rx === "string" ? e.rx : e.rx ? P.prescriptionText(e.rx) : "");
 // What a coach should notice in a finished workout: PRs and new maxes, missed reps or sets, pain.
@@ -616,7 +616,7 @@ function renderSettings() {
       <p class="sub">Then send them the dashboard link (<a href="${esc(location.href.split("#")[0])}">${esc(location.href.split("#")[0])}</a>). They tap <b>Create an account</b> with that email, or just sign in if they already have one in the app.</p>
       <p class="sub"><b>Coaching a session on your phone:</b> open <a href="${esc(new URL("../app/?coach", location.href).href)}">${esc(new URL("../app/?coach", location.href).href)}</a>, sign in, pick the client and log their workout as they go. It saves to their account. Add it to your home screen to have it handy.</p></section>` : ""}
     <section class="panel" style="max-width:760px"><h2>Resistance bands</h2>
-      <p class="sub">Band exercises are logged by band colour instead of weight. List the gym’s bands from lightest to heaviest, separated by commas. In a program, write e.g. <b>3x12 @ red band</b>.</p>
+      <p class="sub">Band exercises (equipment “band”, or “Band colour” ticked under what clients record) are logged by band colour, not weight. Clients can pick several bands or two of the same, or type in another band. List the gym’s bands from lightest to heaviest, separated by commas. In a program, write e.g. <b>3x12 @ red band</b>, <b>3x10 @ green + thin orange band</b> or <b>3x8 @ 2 x green bands</b>.</p>
       <input class="in" id="bands" value="${esc((db.bands || []).join(", "))}"></section>
     <section class="panel" style="max-width:760px"><h2>Warm-up sets</h2>
       <p class="sub">When a lift has warm-up sets turned on (in the program, under that exercise’s Settings), the client app fills them in before the first working set. The weights go up in even jumps from the empty bar to the working weight, rounded up to the nearest 5 lb.</p>
@@ -843,7 +843,7 @@ function setsFor(text, ex, c, b, p, bi) {
   const asText = tr.errors.length || tr.loose || !tr.groups.length, tw = asText ? P.textWarmup(t, tr.groups) : null; // "Warm up: 4x5" in the text (still the warm-up after the sets were edited)
   const r = rowsTxt ? P.parsePrescription(rowsTxt) : tw ? { ...tr, groups: tw.groups } : tr;
   const max = c && c.maxes && c.maxes[ex] ? P.targetOf(c.maxes[ex], UNITS) : 0;
-  const editable = bi != null && r.groups.every((g) => !g.time && !g.dist && !g.capped && !g.build), band = exMeta(ex).kind === "band";
+  const editable = bi != null && r.groups.every((g) => !g.time && !g.dist && !g.capped && !g.build), band = exMeta(ex).kind === "band" || (exMeta(ex).fields || []).includes("b");
   const rows = []; let n = 0, top = 0, missingMax = false;
   for (const g of r.groups) {
     const reps = g.capped ? `AMRAP in ${mmss(g.time)}` : g.time ? mmss(g.time) : g.dist ? `${g.dist} ${g.distUnit || ""}` : g.amrap ? (g.reps ? `${g.reps}+ reps` : "as many reps as possible") : `${g.reps}${g.repsMax ? "–" + g.repsMax : ""} rep${g.reps === 1 && !g.repsMax ? "" : "s"}`;
@@ -861,7 +861,7 @@ function setsFor(text, ex, c, b, p, bi) {
       rows.push(editable
         ? `<div class="ssr ed" data-row="${bi}" data-load="${esc(loadTok(L))}" data-calc="${calc}" data-label="${i === 0 && g.label ? esc(g.label) : ""}"><span class="sub num">Set ${n}</span>
             <span><input class="in num ss-in" data-ss="r" value="${esc(g.reps || g.amrap ? repTok(g) : "")}" placeholder="reps" aria-label="Set ${n} reps" size="4"> reps</span>
-            <span>${band ? `<select class="in ss-in wide" data-ss="band" aria-label="Set ${n} band"><option value="">Band…</option>${(db.bands || []).map((x) => `<option ${L && L.t === "band" && L.v.toLowerCase() === x.toLowerCase() ? "selected" : ""}>${esc(x)}</option>`).join("")}</select> band</span><span hidden>` : ""}<input class="in num ss-in wide" data-ss="w" value="${calc}" placeholder="${esc(L && !calc ? (L.t === "rpe" ? "RPE " + pv : L.t === "top" ? L.v + "% top" : L.t === "pct" ? L.v + "%" : "") : "weight")}" aria-label="Set ${n} weight" size="5"> lb ${hint ? `<span class="sub">${esc(hint)}</span>` : ""}${i === 0 && g.label ? ` <span class="sub">(${esc(g.label)})</span>` : ""}</span>
+            <span>${band ? `<input class="in ss-in wide" data-ss="band" list="bandlist" value="${esc(L && L.t === "band" ? L.v : "")}" placeholder="e.g. Green + Thin Orange" aria-label="Set ${n} band(s)"></span><span hidden>` : ""}<input class="in num ss-in wide" data-ss="w" value="${calc}" placeholder="${esc(L && !calc ? (L.t === "rpe" ? "RPE " + pv : L.t === "top" ? L.v + "% top" : L.t === "pct" ? L.v + "%" : "") : "weight")}" aria-label="Set ${n} weight" size="5"> lb ${hint ? `<span class="sub">${esc(hint)}</span>` : ""}${i === 0 && g.label ? ` <span class="sub">(${esc(g.label)})</span>` : ""}</span>
             <button class="icon ss-x" data-act="ss-del" title="Remove this set" aria-label="Remove set ${n}">×</button></div>`
         : `<div class="ssr"><span class="sub num">Set ${n}</span><span>${reps}${g.per ? " each " + esc(g.per) : ""}</span><span>${wt}</span></div>`);
     }
@@ -890,7 +890,7 @@ function rowsToLine(bi, oldText) {
     const reps = /^(\d+(\+|\s*-\s*\d+)?|amrap)(\/\w+)?$/i.test(rIn) ? rIn.replace(/\s+/g, "") : "1";
     const wr = wIn.replace(/\s+/g, "").replace(/–/g, "-"), mr = wr.match(/^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$/);
     const typed = mr && +mr[1] > 0 ? (mr[2] && +mr[2] > +mr[1] ? `${+mr[1]}-${+mr[2]}` : String(+mr[1])) : "";
-    const load = bandEl ? (bandEl.value ? `${bandEl.value.toLowerCase()} band` : (/band$/i.test(row.dataset.load) ? "" : row.dataset.load)) : typed && typed !== String(row.dataset.calc).replace(/\s+/g, "") ? typed : row.dataset.load; // blank or unchanged keeps the program's %, RPE…
+    const load = bandEl ? (P.bandText(bandEl.value) ? P.bandLabel(bandEl.value).toLowerCase() : (/band$/i.test(row.dataset.load) ? "" : row.dataset.load)) : typed && typed !== String(row.dataset.calc).replace(/\s+/g, "") ? typed : row.dataset.load; // blank or unchanged keeps the program's %, RPE…
     const last = parts[parts.length - 1], label = row.dataset.label;
     if (last && last.reps === reps && last.load === load && !label) last.n++;
     else parts.push({ n: 1, reps, load, label });
@@ -944,6 +944,7 @@ function sessionHTML(drag) {
     <p class="sub">What ${esc(c ? c.name : "the client")} will see, with weights worked out from their maxes. Change any line and it updates for <b>this day only</b> (week ${w + 1} of “${esc(p.name)}”). Changes save as you type.</p>
     ${day.note ? `<div class="cnote">${P.richText(day.note)}</div>` : ""}${day.warmup ? `<div class="cnote"><b>Warm-up:</b> ${P.richText(day.warmup)}</div>` : ""}
     <div class="sess">${rows || `<div class="empty">No exercises are programmed for this day in week ${w + 1}.${hidden ? " Open the list below to fill one in, or remove this workout from the calendar." : ""}</div>`}</div>
+    <datalist id="bandlist">${(db.bands || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
     ${hidden ? `<details class="sess-more" id="sess-more" ${UI.sessAll ? "open" : ""}><summary>${hidden} other exercise${hidden === 1 ? "" : "s"} in “${esc(day.name || "this day")}” that ${hidden === 1 ? "isn’t" : "aren’t"} programmed for week ${w + 1}</summary><div class="sess">${others}</div></details>` : ""}
     ${day.cooldown ? `<div class="cnote"><b>Cool-down:</b> ${P.richText(day.cooldown)}</div>` : ""}
     <div class="row sess-foot"><label class="f">Date<input class="in" type="date" id="mv-date" value="${date || ""}" data-drag="${esc(drag)}"></label><button class="btn" data-act="mv-save">Move to this date</button><button class="btn danger" data-act="mv-off">Remove from calendar</button><span class="grow"></span><a class="btn small ghost" href="#program-${p.id}" data-act="sess-prog" data-d="${p.days.indexOf(day)}" data-w="${w}" style="text-decoration:none">Open the whole program</a></div>`;

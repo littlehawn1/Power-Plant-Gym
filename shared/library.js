@@ -191,7 +191,7 @@
   const MUSCLES = ["Chest", "Back", "Shoulders", "Rear delts", "Traps", "Legs", "Quads", "Hamstrings", "Glutes", "Calves", "Lower back", "Biceps", "Triceps", "Core", "Grip", "Conditioning", "Other"];
   // What a client records for each kind of exercise unless the coach chooses otherwise.
   const TRACK_FIELDS = { wr: ["w", "r"], time: ["s"], dt: ["d", "s"], wd: ["w", "d"] };
-  const FIELD_NAMES = { w: "Weight", r: "Reps", s: "Time", d: "Distance", h: "Height" };
+  const FIELD_NAMES = { w: "Weight", b: "Band colour", r: "Reps", s: "Time", d: "Distance", h: "Height" };
   const api = { LIB_ROWS, KINDS, MUSCLES, TRACK_FIELDS, FIELD_NAMES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PPLibrary = api;

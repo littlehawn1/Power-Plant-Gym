@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.9.4";
+const APP_VERSION = "0.9.5";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -198,7 +198,7 @@ const LIB_ROWS = [
 const KINDS = ["barbell", "dumbbell", "kettlebell", "machine", "cable", "bodyweight", "band", "strongman", "other", "cardio"];
 const isBW = (k) => k === "bodyweight" || k === "band"; // logged as reps, with optional added weight
 const isBand = (k) => k === "band"; // resistance bands: logged by band colour instead of weight
-const bandList = () => (S.program && Array.isArray(S.program.bands) && S.program.bands.length ? S.program.bands : PP.DEFAULT_BANDS);
+const bandList = () => PP.bandsOf(S.program && S.program.bands);
 const TRACKS = { wr: "Weight × reps", time: "Time", dt: "Distance + time", wd: "Weight + distance" };
 const MUSCLES = ["Chest", "Back", "Shoulders", "Rear delts", "Traps", "Legs", "Quads", "Hamstrings", "Glutes", "Calves", "Lower back", "Biceps", "Triceps", "Core", "Grip", "Conditioning", "Other"];
 const LIB = {};
@@ -409,13 +409,13 @@ function lastSession(exId, before) {
 function setText(e, x) {
   if (!x) return "–";
   if (e.fields) { // QA-007: "reps @ weight" when a set has both
-    const load = x.band ? x.band + " band" : x.w ? fmt(x.w) : "", reps = x.r !== "" && x.r != null ? x.r : "";
-    if (!(e.fields.includes("r") && reps !== "") && load && !x.band) return [load + " " + S.state.units, ...e.fields.filter((f) => f === "s" || f === "d" || f === "h").map((f) => f === "s" ? (x.s ? mmss(x.s) : "") : f === "d" ? (x.d ? fmt(x.d) + " " + distUnit(e) : "") : (x.h ? fmt(x.h) + " in" : ""))].filter(Boolean).join(" · ");
-    const head = e.fields.includes("r") && e.fields.includes("w") && reps !== "" && load ? `${reps} @ ${load}` : [e.fields.includes("r") && reps !== "" ? reps + " reps" : "", e.fields.includes("w") ? load : ""].filter(Boolean).join(" · ");
+    const band = x.band ? PP.bandLabel(x.band) : "", wt = e.fields.includes("w") && !isBand(e.kind) && x.w ? fmt(x.w) : "", reps = x.r !== "" && x.r != null ? x.r : "";
+    const hasR = e.fields.includes("r") && reps !== "", load = [wt, band].filter(Boolean).join(" + ");
+    const head = hasR && load ? `${reps} @ ${load}` : [hasR ? reps + " reps" : "", wt && !band ? wt + " " + S.state.units : load].filter(Boolean).join(" · ");
     const rest = e.fields.filter((f) => f === "s" || f === "d" || f === "h").map((f) => f === "s" ? (x.s ? mmss(x.s) : "") : f === "d" ? (x.d ? fmt(x.d) + " " + distUnit(e) : "") : (x.h ? fmt(x.h) + " in" : ""));
     return [head, ...rest].filter(Boolean).join(" · ") || "–";
   }
-  if (isBand(e.kind) && x.band && !e.fields) return `${x.r} @ ${x.band} band`;
+  if (isBand(e.kind) && x.band && !e.fields) return `${x.r} @ ${PP.bandLabel(x.band)}`;
   if (e.track === "time") return mmss(x.s);
   if (e.track === "dt") return `${fmt(x.d)} ${distUnit(e)} · ${mmss(x.s)}`;
   if (e.track === "wd") return `${fmt(x.d)} ${distUnit(e)} @ ${fmt(x.w)}`;
@@ -719,7 +719,7 @@ function rxEntry(it) {
     for (const g of groups) for (let i = 0; i < g.sets; i++) {
       const x = { t: g.amrap ? "f" : "n", done: false };
       if (g.load && g.load.t === "top") x.top = g.load.v;
-      if (g.load && g.load.t === "band") x.band = g.load.v;
+      if (g.load && g.load.t === "band") x.band = g.load.v; else if (fields.includes("b")) x.band = "";
       if (fields.includes("w")) x.w = g.build ? (lastTopWeight(it.ex) || "") : groupWeight(it.ex, g.load);
       if (fields.includes("r")) { if (g.reps && g.repsMax) { x.r = ""; x.rr = `${g.reps}–${g.repsMax}`; } else x.r = g.reps || (g.amrap ? "" : g.repsMax || e.repsMax); }
       if (fields.includes("s")) x.s = g.time || 0;
@@ -836,11 +836,12 @@ function setRowHTML(ei, si, it, e, x, prev, workIdx, fields, lab) {
   const cols = fields ? fields.length : e.track === "time" ? 1 : 2;
   const miss = x.done && e.track === "wr" && x.t !== "w" && x.r < e.repsMin;
   // In supersets/circuits each row can record different things, so every box gets its own small label.
-  const cap = { w: isBand(e.kind) ? "band" : isBW(e.kind) ? "+" + S.state.units : S.state.units, r: "reps", s: "time", d: distUnit(e), h: "in" };
+  const cap = { b: "band", w: isBand(e.kind) ? "band" : isBW(e.kind) ? "+" + S.state.units : S.state.units, r: "reps", s: "time", d: distUnit(e), h: "in" };
   const inp = (f, val, attrs) => { const el = `<input data-f="${f}" data-e="${ei}" data-s="${si}" value="${esc(val)}" ${attrs}>`; return lab ? `<label class="cellcap"><span class="cap">${cap[f]}</span>${el}</label>` : el; };
   let cells = "";
-  const bandSel = () => { const el = `<select class="bandsel" data-f="band" data-e="${ei}" data-s="${si}" aria-label="Band colour"><option value="">Band…</option>${bandList().map((b) => `<option ${x.band === b ? "selected" : ""}>${esc(b)}</option>`).join("")}${x.band && !bandList().includes(x.band) ? `<option selected>${esc(x.band)}</option>` : ""}</select>`; return lab ? `<label class="cellcap"><span class="cap">band</span>${el}</label>` : el; };
-  if (fields) cells = fields.map((f) => f === "w" && isBand(e.kind) ? bandSel() : f === "w" ? (isBW(e.kind) ? inp("w", x.w > 0 ? fmt(x.w) : "", `inputmode="decimal" placeholder="+0" aria-label="Added weight"`) : inp("w", x.w ? fmt(x.w) : "", `inputmode="decimal" placeholder="${x.top ? x.top + "%" : S.state.units}" aria-label="Weight"`))
+  // QA-010: a button opening the band picker (several bands, repeats, or a band typed in).
+  const bandSel = () => { const el = `<button type="button" class="bandsel${x.band ? "" : " empty"}" data-act="band-pick" data-e="${ei}" data-s="${si}" aria-label="Band colour: ${esc(x.band || "not chosen")}">${esc(x.band ? PP.bandText(x.band) : "Band…")}</button>`; return lab ? `<div class="cellcap"><span class="cap">band</span>${el}</div>` : el; };
+  if (fields) cells = fields.map((f) => (f === "w" && isBand(e.kind)) || f === "b" ? bandSel() : f === "w" ? (isBW(e.kind) ? inp("w", x.w > 0 ? fmt(x.w) : "", `inputmode="decimal" placeholder="+0" aria-label="Added weight"`) : inp("w", x.w ? fmt(x.w) : "", `inputmode="decimal" placeholder="${x.top ? x.top + "%" : S.state.units}" aria-label="Weight"`))
       : f === "r" ? inp("r", x.r ?? "", `inputmode="numeric" placeholder="${x.rr ? x.rr : x.t === "f" ? "max" : "reps"}" aria-label="Reps${x.rr ? ", target " + x.rr : ""}"`)
       : f === "s" ? inp("s", x.s ? mmss(x.s) : "", `inputmode="numeric" placeholder="sec" aria-label="Time: seconds (e.g. 30) or m:ss"`)
       : f === "d" ? inp("d", x.d ? fmt(x.d) : "", `inputmode="decimal" placeholder="dist" aria-label="Distance"`)
@@ -923,7 +924,7 @@ function renderWorkout() {
 function prevFor(it) { const prev = lastSession(it.ex); return { work: prev ? prev.sets.filter((x) => x.t !== "w") : [], warm: prev ? prev.sets.filter((x) => x.t === "w") : [] }; }
 function heads(it, e) {
   const du = it.rx && it.rx.groups && it.rx.groups[0] && it.rx.groups[0].distUnit;
-  return it.fields ? it.fields.map((f) => ({ w: isBand(e.kind) ? "Band" : isBW(e.kind) ? "+" + S.state.units : S.state.units, r: "Reps", s: "Time", d: du || distUnit(e), h: "Height" }[f])) : e.track === "wr" ? [isBand(e.kind) ? "Band" : isBW(e.kind) ? "+" + S.state.units : S.state.units, "Reps"] : e.track === "time" ? ["Time"] : e.track === "dt" ? [distUnit(e), "Time"] : [S.state.units, distUnit(e)];
+  return it.fields ? it.fields.map((f) => ({ b: "Band", w: isBand(e.kind) ? "Band" : isBW(e.kind) ? "+" + S.state.units : S.state.units, r: "Reps", s: "Time", d: du || distUnit(e), h: "Height" }[f])) : e.track === "wr" ? [isBand(e.kind) ? "Band" : isBW(e.kind) ? "+" + S.state.units : S.state.units, "Reps"] : e.track === "time" ? ["Time"] : e.track === "dt" ? [distUnit(e), "Time"] : [S.state.units, distUnit(e)];
 }
 function barPicker(it, e, topW) {
   if (e.kind !== "barbell" || !(it.fields ? it.fields.includes("w") : e.track === "wr")) return "";
@@ -1092,6 +1093,25 @@ function openPicker(target) { S.ui.picker = { target, q: "" }; S.ui.newEx = null
 function closePicker() { S.ui.picker = null; S.ui.newEx = null; renderSheet(); }
 function openInfo(id) { S.ui.info = id; renderSheet(); }
 function closeInfo() { S.ui.info = null; renderSheet(); }
+// QA-010 band picker: tap + / − per band (2 × Green), add a band by name, then Done (this set) or apply to the sets after it.
+function openBand(ei, si) { const x = S.state.active && S.state.active.items[ei] && S.state.active.items[ei].sets[si]; if (!x) return; S.ui.band = { e: ei, s: si, list: PP.parseBands(x.band) }; renderSheet(); }
+function closeBand() { S.ui.band = null; renderSheet(); }
+function renderBand() {
+  const B = S.ui.band, names = [...bandList(), ...B.list.map((b) => b.name).filter((n) => !bandList().some((g) => g.toLowerCase() === n.toLowerCase()))];
+  const cnt = (n) => (B.list.find((b) => b.name.toLowerCase() === n.toLowerCase()) || { n: 0 }).n, it = S.state.active.items[B.e], more = it.sets.slice(B.s + 1).some((x) => !x.done && x.t !== "w");
+  return `<div class="sheet-wrap" data-act="sheet-bg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Choose bands">
+    <div class="row"><h2 class="grow">Bands</h2><button class="btn small ghost" data-act="sheet-close">Close</button></div>
+    <p class="sub">Tap + for each band used. Combine bands or use two of the same.</p>
+    <div class="bp-list">${names.map((n) => `<div class="bp-row${cnt(n) ? " on" : ""}"><span class="grow">${esc(n)}</span><button class="icon-btn" data-act="bp-dec" data-name="${esc(n)}" aria-label="One less ${esc(n)}" ${cnt(n) ? "" : "disabled"}>−</button><b class="num bp-n">${cnt(n)}</b><button class="icon-btn" data-act="bp-inc" data-name="${esc(n)}" aria-label="One more ${esc(n)}">+</button></div>`).join("")}</div>
+    <div class="row"><input id="bp-other" class="grow" placeholder="Other band (type its name)" autocomplete="off" aria-label="Other band name"><button class="btn small" data-act="bp-add">Add</button></div>
+    <p class="bp-sum"><b>${esc(PP.bandLabel(B.list) || "No band chosen")}</b></p>
+    <div class="row"><button class="btn ghost" data-act="bp-clear">Clear</button>${more ? `<button class="btn ghost" data-act="bp-all">Use for the rest</button>` : ""}<button class="btn grow" data-act="bp-done">Done</button></div></div></div>`;
+}
+function bandSet(all) {
+  const B = S.ui.band, it = S.state.active.items[B.e], v = PP.bandText(B.list);
+  it.sets.forEach((x, i) => { if (i === B.s || (all && i > B.s && !x.done && x.t !== "w")) x.band = v; });
+  saveState(); closeBand(); render();
+}
 // The coaches' written guide for an exercise (edited on the dashboard), if there is one.
 function guideOf(e) {
   const g = e && e.guide; if (!g || typeof g !== "object") return null;
@@ -1137,6 +1157,7 @@ function exNotesHTML(id) {
 }
 function renderSheet() {
   const host = $("#sheet"); const p = S.ui.picker;
+  if (S.ui.band && S.state.active) { host.innerHTML = renderBand(); return; }
   if (S.ui.info) {
     host.innerHTML = renderInfo(S.ui.info);
     const v = $("#guide-video");
@@ -1481,7 +1502,17 @@ document.addEventListener("click", async (ev) => {
     case "rest-skip": if (a) { a.restEndsAt = null; saveState(); syncRest(); } break;
     case "summary-done": S.ui.summary = null; render(); break;
     case "add-ex": openPicker(b.dataset.target); break;
-    case "sheet-bg": case "sheet-close": if (S.ui.info) closeInfo(); else closePicker(); break;
+    case "sheet-bg": case "sheet-close": if (S.ui.band) closeBand(); else if (S.ui.info) closeInfo(); else closePicker(); break;
+    case "band-pick": openBand(+b.dataset.e, +b.dataset.s); break;
+    case "bp-inc": case "bp-dec": { const L = S.ui.band.list, n = b.dataset.name, h = L.find((x) => x.name.toLowerCase() === n.toLowerCase());
+      if (act === "bp-inc") { if (h) h.n++; else L.push({ n: 1, name: n }); } else if (h) { h.n--; if (h.n <= 0) L.splice(L.indexOf(h), 1); }
+      renderSheet(); break; }
+    case "bp-add": { const v = ($("#bp-other").value || "").trim(); if (!v) { $("#bp-other").focus(); break; }
+      for (const nb of PP.parseBands(v)) { const h = S.ui.band.list.find((x) => x.name.toLowerCase() === nb.name.toLowerCase()); if (h) h.n += nb.n; else S.ui.band.list.push(nb); }
+      renderSheet(); break; }
+    case "bp-clear": S.ui.band.list = []; renderSheet(); break;
+    case "bp-done": bandSet(false); break;
+    case "bp-all": bandSet(true); break;
     case "info": ev.stopPropagation(); S.ui.infoTab = b.dataset.tab || "how"; openInfo(b.dataset.id); break;
     case "info-tab": S.ui.infoTab = b.dataset.tab; renderSheet(); break;
     case "bar-add": st.bars.push({ id: uid("bar"), name: "New bar", w: st.units === "lb" ? 45 : 20 }); saveState(); render(); setTimeout(() => document.querySelector(`[data-barname="${st.bars.length - 1}"]`)?.select(), 0); break;

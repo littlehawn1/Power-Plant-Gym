@@ -53,7 +53,7 @@
     if ((m = s.match(/^(\d+(?:\.\d+)?)\s*%\s*(?:of\s+)?(?:today'?s\s+|todays\s+)?(?:top|heaviest)(?:\s*(?:set|wt|weight|single|double|triple|of the day))?$/i))) return { t: "top", v: num(m[1]) };
     if ((m = s.match(/^(\d+(?:\.\d+)?)\s*%\s*(?:of\s+)?(?:(?:your|the)\s+)?(?:(?:est(?:imated)?\.?|target|training|tm)\s*)?(?:1\s*rm|e1rm|max)?$/i))) return { t: "pct", v: num(m[1]) };
     if ((m = s.match(/^rpe\s*(\d+(?:\.\d+)?)$/i))) return { t: "rpe", v: num(m[1]) };
-    if ((m = s.match(/^([a-z][a-z -]{1,20}?)\s+band$/i))) return { t: "band", v: m[1].trim().replace(/\b\w/g, (c) => c.toUpperCase()) }; // "red band"
+    if ((m = s.match(/^([a-z0-9][a-z0-9 ×*+&,-]{1,60}?)\s+bands?$/i)) && /[a-z]{3}/i.test(m[1]) && bandText(m[1])) return { t: "band", v: bandText(m[1]) }; // "red band", "2 x green bands", "green + thin orange band"
     if ((m = s.match(/^rir\s*(\d+(?:\.\d+)?)$/i))) return { t: "rir", v: num(m[1]) };
     if ((m = s.match(/^(\d+(?:\.\d+)?)\s*(lb|lbs|kg)?$/i))) return { t: m[2] && m[2].toLowerCase() === "kg" ? "kg" : "lb", v: num(m[1]) };
     if (/^(bw|bodyweight)$/i.test(s)) return { t: "bw" };
@@ -121,7 +121,7 @@
     if (l.t === "rir") return `${l.v} RIR`;
     if (l.t === "lb" || l.t === "kg") return `${r(l.v)} ${l.t}`;
     if (l.t === "bw") return "bodyweight";
-    if (l.t === "band") return `${l.v} band`;
+    if (l.t === "band") return bandLabel(l.v);
     return "";
   }
   function groupText(g, units) {
@@ -263,7 +263,24 @@
     for (const s of list) { const last = out[out.length - 1]; if (last && last.s === s) last.n++; else out.push({ s, n: 1 }); }
     return out.map((x) => (x.n > 1 ? `${x.n} × ${x.s}` : x.s));
   }
-  const DEFAULT_BANDS = ["Yellow", "Red", "Black", "Purple", "Green", "Blue"]; // lightest to heaviest; the gym can change these
+  const DEFAULT_BANDS = ["Thin Orange", "Red", "Green", "Thick Orange", "White"]; // Power Plant's bands, lightest to heaviest; the gym can change these
+  const OLD_BANDS = "Yellow,Red,Black,Purple,Green,Blue"; // the first placeholder list: replaced by the gym's real one
+  const bandsOf = (list) => (Array.isArray(list) && list.length && list.join() !== OLD_BANDS ? list : DEFAULT_BANDS.slice());
+  // QA-010: a set can use several bands, with repeats: "2 × Green + Thin Orange". Colours are just names (no resistance is inferred).
+  const bandCase = (x) => x.trim().replace(/\s+bands?$/i, "").replace(/\s+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  function parseBands(v) {
+    const out = [];
+    for (const p of String(v || "").split(/\s*(?:\+|&|,|\band\b|\bwith\b)\s*/i)) {
+      if (!p.trim()) continue;
+      const m = p.trim().match(/^(\d+)\s*(?:x|×|\*)?\s+(.+)$/i) || p.trim().match(/^(\d+)\s*(?:x|×|\*)\s*(.+)$/i);
+      const name = bandCase(m ? m[2] : p), n = m ? Math.max(1, +m[1]) : 1;
+      if (!name || /^\d+$/.test(name)) continue;
+      const had = out.find((b) => b.name.toLowerCase() === name.toLowerCase()); if (had) had.n += n; else out.push({ n, name });
+    }
+    return out;
+  }
+  const bandText = (v) => (Array.isArray(v) ? v : parseBands(v)).filter((b) => b.n > 0).map((b) => (b.n > 1 ? `${b.n} × ${b.name}` : b.name)).join(" + ");
+  const bandLabel = (v) => { const b = Array.isArray(v) ? v : parseBands(v), t = bandText(b); return t ? t + (b.reduce((a, x) => a + x.n, 0) > 1 ? " bands" : " band") : ""; };
   const WARMUP_DEFAULT = { reps: [5, 5, 5, 5], heavyReps: [5, 5, 3, 2], heavyAt: 85 };
   const repList = (v, fb) => { const a = (Array.isArray(v) ? v : String(v || "").split(/[^0-9]+/)).map((x) => Math.round(+x)).filter((x) => x > 0 && x < 100).slice(0, 10); return a.length ? a : fb; };
   function warmupDefaultOf(d) {
@@ -321,7 +338,7 @@
   // **bold** in coach notes; everything else is escaped.
   const richText = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
 
-  const api = { isDeadlift, groupSets, guessBarbell, DEFAULT_BANDS, pickProgram, textWarmup, dayActive, isOff, WARMUP_DEFAULT, warmupDefaultOf, parseWarmup, warmupPlan, moveKey, movedDate, parsePrescription, parseLoad, prescriptionText, groupText, loadText, formatText, compile, dayDate, mmss, WEEKDAYS, ceilTo, roundStep, est1RM, targetOf, pctOf, richText };
+  const api = { bandsOf, parseBands, bandText, bandLabel, isDeadlift, groupSets, guessBarbell, DEFAULT_BANDS, pickProgram, textWarmup, dayActive, isOff, WARMUP_DEFAULT, warmupDefaultOf, parseWarmup, warmupPlan, moveKey, movedDate, parsePrescription, parseLoad, prescriptionText, groupText, loadText, formatText, compile, dayDate, mmss, WEEKDAYS, ceilTo, roundStep, est1RM, targetOf, pctOf, richText };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PPProgram = api;
 })(typeof window !== "undefined" ? window : globalThis);
