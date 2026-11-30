@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.9.8";
+const APP_VERSION = "0.9.9";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -328,6 +328,7 @@ function load() {
     return;
   }
   S.state = normalize(lsGet("pp1.state"));
+  S.ann = lsGet("pp1.ann") || [];
   S.workouts = lsGet("pp1.workouts") || [];
   S.days = lsGet("pp1.days") || {};
   S.program = lsGet("pp1.program") || PPSample.program(); // replaced by the coach's program after sign-in (pull)
@@ -907,7 +908,7 @@ function renderWorkout() {
     const chips = st.routines.map((r) => `<button class="chip" data-act="pick" data-r="${esc(r.id)}" aria-pressed="${!!sel && r.id === sel.id}">${esc(r.name)}${r.id === st.next ? '<span class="nx">• next</span>' : ""}</button>`).join("");
     const last = S.workouts[0];
     return `${header(last ? `Last session: ${esc(wName(last))}, ${dateLabel(last.date)}` : "Ready when you are", "Today")}
-      ${coachPanel}${missedPanel}
+      ${coachPanel}${missedPanel}${COACH_Q === null && !PREVIEW ? annPanel() : ""}
       <h2>Your own workouts</h2>
       <section class="panel">
         ${chips ? `<div class="chips" role="group" aria-label="Routine">${chips}</div>` : ""}
@@ -1552,6 +1553,8 @@ document.addEventListener("click", async (ev) => {
     case "rest-skip": if (a) { a.restEndsAt = null; saveState(); syncRest(); } break;
     case "summary-done": S.ui.summary = null; render(); break;
     case "add-ex": openPicker(b.dataset.target); break;
+    case "ann-hide": S.state.annHidden = { ...(S.state.annHidden || {}), [b.dataset.id]: ((S.ann || []).find((a) => a.id === b.dataset.id) || {}).updated_at || 1 }; saveState(); render(); break; // an edited announcement shows again
+    case "ann-all": S.ui.annAll = !S.ui.annAll; render(); break;
     case "view-w": S.ui.viewW = b.dataset.id; renderSheet(); break;
     case "sheet-bg": case "sheet-close": if (S.ui.viewW) { S.ui.viewW = null; renderSheet(); } else if (S.ui.band) closeBand(); else if (S.ui.info) closeInfo(); else closePicker(); break;
     case "band-pick": openBand(+b.dataset.e, +b.dataset.s); break;
@@ -1787,6 +1790,20 @@ async function pushAll() {
   }
 }
 
+// QA-013: the gym's announcements (current ones only; the database hides expired ones). Kept for offline.
+async function pullAnn(c) {
+  try { const r = await c.from("announcements").select("id,title,body,link,expires_on,updated_at").order("created_at", { ascending: false }).limit(20);
+    if (r.error) return; const was = JSON.stringify(S.ann || []); S.ann = r.data || []; lsSet("pp1.ann", S.ann); if (JSON.stringify(S.ann) !== was && !S.state.active) render(); } catch {}
+}
+function annPanel() {
+  const t = todayISO(), hid = S.state.annHidden || {}, list = (S.ann || []).filter((a) => (!a.expires_on || a.expires_on >= t) && hid[a.id] !== a.updated_at);
+  if (!list.length) return "";
+  const open = S.ui.annAll, shown = open ? list : list.slice(0, 2);
+  return `<section class="panel ann" aria-label="Gym announcements"><span class="eyebrow">From the gym</span>
+    ${shown.map((a) => `<div class="ann-item"><div class="row"><b class="grow">${esc(a.title)}</b><button class="icon-btn" data-act="ann-hide" data-id="${esc(a.id)}" aria-label="Hide “${esc(a.title)}”" title="Hide">×</button></div>
+      ${a.body ? `<div class="ann-body">${esc(a.body)}</div>` : ""}${a.link ? `<a class="ann-link" href="${esc(a.link)}" target="_blank" rel="noopener">Open link ↗</a>` : ""}</div>`).join("")}
+    ${list.length > 2 ? `<button class="btn small ghost" data-act="ann-all">${open ? "Show fewer" : `See all ${list.length} announcements`}</button>` : ""}</section>`;
+}
 async function pull() {
   const c = Cloud && Cloud.client(); if (!CL.user || !c) return;
   CL.pulledAt = Date.now();
@@ -1798,6 +1815,7 @@ async function pull() {
     c.from("client_maxes").select("ex,rm5,rm1,target").eq("client_id", uid),
   ]);
   if (st.error || wo.error || pr.error || mx.error) { CL.failed = true; return; }
+  pullAnn(c);
   const before = Cloud.hash([S.state, S.workouts, S.days, S.program]);
 
   // Settings and routines: the newer copy wins. A workout in progress on this phone is never replaced.

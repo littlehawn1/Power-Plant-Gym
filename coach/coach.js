@@ -589,6 +589,42 @@ function newExerciseModal() {
 const wuText = (plan) => plan.length ? plan.map((x) => `${x.r} @ ${fmtW(x.w)}`).join(", ") : "no warm-up sets";
 const fmtW = (w) => String(Math.round(w * 100) / 100);
 /* ---- Coaches: the coach email list (coach_emails). Adding an email makes that login a coach, removing makes it a client. ---- */
+/* ---- QA-013 announcements: coaches write them here; every member's app shows the current ones ---- */
+const AN = { list: null, edit: null, err: "", del: null };
+const todayStr = () => { const x = new Date(); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+async function loadAnn() {
+  const r = await Cloud.client().from("announcements").select("id,title,body,link,expires_on,created_at,updated_at").order("created_at", { ascending: false });
+  AN.err = r.error ? (/does not exist|schema cache|relation/i.test(r.error.message) ? "missing" : r.error.message) : ""; AN.list = r.data || []; drawAnn();
+}
+function drawAnn() { const el = $("#ann"); if (el) el.innerHTML = annHTML(); }
+function annHTML() {
+  if (AN.err === "missing") return `<div class="sub">Announcements need a one-time database update (supabase/update-announcements.sql). Once it’s run, this section works.</div>`;
+  if (AN.err) return `<div class="sub">Couldn’t load announcements: ${esc(AN.err)}</div>`;
+  const t = todayStr(), e = AN.edit, form = (a) => `<form class="an-form" id="an-form" data-id="${a && a.id ? esc(a.id) : ""}">
+      <label class="f">Title<input class="in" id="an-title" maxlength="120" required value="${esc((a && a.title) || "")}" placeholder="e.g. Holiday hours"></label>
+      <label class="f">Message<textarea class="in" id="an-body" rows="4" maxlength="2000" placeholder="What members need to know">${esc((a && a.body) || "")}</textarea></label>
+      <div class="row"><label class="f grow">Link (optional)<input class="in" id="an-link" type="url" value="${esc((a && a.link) || "")}" placeholder="https://…"></label>
+      <label class="f">Last day shown (optional)<input class="in" id="an-exp" type="date" value="${esc((a && a.expires_on) || "")}"></label></div>
+      <div class="row"><button class="btn primary">${a && a.id ? "Save changes" : "Publish to all members"}</button><button type="button" class="btn ghost" data-act="an-cancel">Cancel</button></div></form>`;
+  const rows = (AN.list || []).map((a) => {
+    if (e && e.id === a.id) return form(a);
+    const live = !a.expires_on || a.expires_on >= t;
+    return `<div class="an-row${live ? "" : " old"}"><div class="row"><b class="grow">${esc(a.title)}</b><span class="pill ${live ? "good" : ""}">${live ? (a.expires_on ? "Showing until " + esc(dateLabel(a.expires_on + "T12:00:00")) : "Showing until removed") : "Ended " + esc(dateLabel(a.expires_on + "T12:00:00"))}</span></div>
+      ${a.body ? `<div class="an-body">${esc(a.body)}</div>` : ""}${a.link ? `<a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.link)}</a>` : ""}
+      <div class="row end">${AN.del === a.id ? `<span class="sub grow">Remove it from everyone’s app?</span><button class="btn small ghost" data-act="an-del-no">Keep</button><button class="btn small danger" data-act="an-del-yes" data-id="${esc(a.id)}">Remove</button>` : `<button class="btn small" data-act="an-edit" data-id="${esc(a.id)}">Edit</button><button class="btn small ghost" data-act="an-del" data-id="${esc(a.id)}">Remove</button>`}</div></div>`;
+  }).join("");
+  return `${e && !e.id ? form(null) : `<button class="btn primary" data-act="an-new">+ New announcement</button>`}<div class="an-list">${rows || `<div class="empty">No announcements yet.</div>`}</div>`;
+}
+async function saveAnn(f) {
+  const title = $("#an-title").value.trim(), body = $("#an-body").value.trim(), link = $("#an-link").value.trim(), exp = $("#an-exp").value || null;
+  if (!title) { toast("Give it a title."); return; }
+  if (link && !/^https?:\/\//i.test(link)) { toast("Links start with https://"); return; }
+  if (exp && exp < todayStr()) { toast("The last day shown is in the past."); return; }
+  const row = { title, body, link: link || null, expires_on: exp, updated_at: new Date().toISOString() }, c = Cloud.client();
+  const r = f.dataset.id ? await c.from("announcements").update(row).eq("id", f.dataset.id) : await c.from("announcements").insert({ ...row, created_by: db.me });
+  if (r.error) { toast("Not saved: " + Cloud.friendly(r.error)); return; }
+  AN.edit = null; toast(f.dataset.id ? "Announcement updated." : "Published. Members see it next time they open the app."); loadAnn();
+}
 async function loadCoachList() {
   const el = $("#coach-list"); if (!el || !db.cloud) return;
   const c = Cloud.client(); let r = await c.from("coach_emails").select("email,is_owner").order("email");
@@ -618,6 +654,9 @@ function renderSettings() {
   setNav("settings");
   const d = db.warmupDefault, ex = (work, max, custom) => wuText(P.warmupPlan({ work, bar: 45, max, step: 5, def: d, custom }));
   $("#view").innerHTML = `<h1>Gym settings</h1>
+    ${db.cloud ? `<section class="panel" style="max-width:760px"><h2>Announcements</h2>
+      <p class="sub">Shown to every member on the Home screen of their app, under today’s workout. Each one shows until its last day, or until you remove it.</p>
+      <div id="ann"><div class="sub">Loading…</div></div></section>` : ""}
     ${db.cloud ? `<section class="panel" style="max-width:760px"><h2>Coaches</h2>
       <p class="sub">Anyone who signs in to this dashboard with an email on this list is a coach and sees every client. Everyone else who signs up is a client. <b>Owners</b> can also add and remove coaches.</p>
       <div id="coach-list"><div class="sub">Loading…</div></div>
@@ -643,7 +682,7 @@ function renderSettings() {
       </div>
       <p class="sub">To change one client’s warm-up for one lift, open their program, click the exercise, and write it under “Warm-up for this lift”: <b>start 95</b> (start there instead of the bar), <b>95x5, 105x5, 115x3</b> (exactly those), <b>bar x5, 50%x5, 75%x3</b> (% of the working weight), or <b>none</b>.</p>
     </section>`;
-  loadCoachList();
+  loadCoachList(); if (db.cloud) loadAnn();
 }
 function renderTemplates() {
   setNav("templates");
@@ -1069,6 +1108,12 @@ document.addEventListener("click", (ev) => {
     case "prog-new": { const np = newProgram(t.dataset.c); UI.day = 0; location.hash = "#program-" + np.id; break; }
     case "prog-dup": UI.confirm = "dup:" + t.dataset.id; route(); break;
     case "preview-app": previewApp(t.dataset.c); break;
+    case "an-new": AN.edit = {}; drawAnn(); $("#an-title")?.focus(); break;
+    case "an-edit": AN.edit = { id: t.dataset.id }; AN.del = null; drawAnn(); break;
+    case "an-cancel": AN.edit = null; drawAnn(); break;
+    case "an-del": AN.del = t.dataset.id; drawAnn(); break;
+    case "an-del-no": AN.del = null; drawAnn(); break;
+    case "an-del-yes": Cloud.client().from("announcements").delete().eq("id", t.dataset.id).then((r) => { AN.del = null; if (r.error) toast("Not removed: " + Cloud.friendly(r.error)); else toast("Announcement removed."); loadAnn(); }); break;
     case "coach-rm": UI.confirm = "uncoach:" + t.dataset.e; loadCoachList(); break;
     case "coach-rm-no": UI.confirm = null; loadCoachList(); break;
     case "coach-rm-yes": coachListChange(t.dataset.e, false); break;
@@ -1327,6 +1372,7 @@ function applySettings(p) {
   save();
 }
 document.addEventListener("submit", (ev) => {
+  if (ev.target.id === "an-form") { ev.preventDefault(); saveAnn(ev.target); return; }
   if (ev.target.id === "coach-add") { ev.preventDefault(); const v = $("#coach-email").value.trim().toLowerCase(); if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { coachListChange(v, true); $("#coach-email").value = ""; } else toast("Enter an email address."); return; }
   if (ev.target.id !== "newclient") return; ev.preventDefault();
   const name = $("#nc-name").value.trim(); if (!name) return;
