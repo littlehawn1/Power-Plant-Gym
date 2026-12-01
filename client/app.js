@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.9.9";
+const APP_VERSION = "0.10.0";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -486,7 +486,7 @@ function startWorkout(rid) {
   const r = rid ? routine(rid) : null;
   S.state.active = { routine: r ? r.id : null, name: r ? r.name : "Freestyle", startedAt: new Date().toISOString(), note: "", restEndsAt: null, items: r ? r.items.filter((id) => meta(id)).map(activeEntry) : [] };
   S.ui.summary = null;
-  saveState(); render(); window.scrollTo(0, 0);
+  saveState(); render(); window.scrollTo(0, 0); watchStart();
 }
 // Warm-up sets for one lift, from the coach's plan for it (or the gym default) up to the heaviest working weight.
 function warmupSets(it) {
@@ -783,7 +783,7 @@ function refreshActive() {
 function startCoachDay(w, d) {
   const pr = program(); const day = pr && pr.weeks[w] && pr.weeks[w].days[d]; if (!day) return;
   S.state.active = { sig: daySig(day), routine: null, prog: { id: pr.id, w, d, did: day.id || null }, name: `Week ${w + 1} · ${day.name}`, coachNote: day.note || "", warmup: day.warmup || "", cooldown: day.cooldown || "", startedAt: new Date().toISOString(), note: "", restEndsAt: null, items: day.items.map(rxEntry) };
-  S.ui.summary = null; saveState(); location.hash = "#workout"; render(); window.scrollTo(0, 0);
+  S.ui.summary = null; saveState(); location.hash = "#workout"; render(); window.scrollTo(0, 0); watchStart();
 }
 function missingMaxes(day) { return [...new Set(day.items.filter((it) => ((it.load && it.load.t === "pct") || (it.groups || []).some((g) => g.load && g.load.t === "pct")) && !maxFor(it.ex)).map((it) => it.ex))]; }
 
@@ -806,23 +806,142 @@ function beep() {
   } catch {}
   try { navigator.vibrate?.([200, 100, 200]); } catch {}
 }
+// Tick (or untick) one set: from the ✓ button, or from a watch / lock-screen button.
+function tickSet(ei, si) {
+  const a = S.state.active, it = a && a.items[ei], x = it && it.sets[si]; if (!x) return;
+  const e = getEx(it.ex);
+  x.done = !x.done;
+  if (x.done && x.rr && (x.r === "" || x.r == null)) x.r = parseInt(x.rr, 10) || ""; // a rep range left blank logs its low end
+  fillBackoffs(it);
+  a.ticks = (a.ticks || []).filter((t) => !(t[0] === ei && t[1] === si)); if (x.done) a.ticks.push([ei, si]); // for "undo" from the watch
+  const g = groupInfo(a.items, ei);
+  if (x.done && g && !g.last && x.t !== "w") { a.restEndsAt = null; toast(`No rest. Next: ${g.letter}${g.idx + 1} ${getEx(a.items[g.start + g.idx].ex).name}`); }
+  else if (x.done) { const fm = it.rx && it.rx.format; startRest(x.t === "w" ? "warm" : !it.rx && e.track === "wr" && x.r < e.repsMin ? "fail" : "ok", e, fm ? (fm.t === "emom" ? fm.every : fm.rest) : g ? groupRest(a.items, g) : it.rx && it.rx.rest); }
+  else a.restEndsAt = null;
+  if (x.done) closeRestAlert();
+  saveState(); render(); watchUpdate(true);
+}
 function startRest(kind, e, rxRest) {
   const a = S.state.active; if (!a) return;
   const heavy = e && e.kind === "barbell" && e.repsMax <= 6;
   const secs = kind === "warm" ? 60 : rxRest ? rxRest : kind === "fail" ? S.state.restFail : heavy ? S.state.restHeavy : S.state.restOk;
-  a.restEndsAt = new Date(Date.now() + secs * 1000).toISOString(); a.restFailed = kind === "fail"; beeped = false;
+  a.restEndsAt = new Date(Date.now() + secs * 1000).toISOString(); a.restFrom = new Date().toISOString(); a.restFailed = kind === "fail"; beeped = false;
   requestWake();
 }
 function syncRest() {
   const el = $("#rest"); const a = S.state.active;
   if (!a || !a.restEndsAt) { el.hidden = true; return; }
   const left = (Date.parse(a.restEndsAt) - Date.now()) / 1000, over = left <= 0;
-  if (over && !beeped) { beeped = true; beep(); }
+  if (over && !beeped) { beeped = true; beep(); restUpAlert(); watchUpdate(true); }
   const msg = over ? "Rest is up. Next set." : a.restFailed ? "Below your rep range. Take a longer rest." : "Rest, then go again.";
   el.hidden = false;
   el.innerHTML = `<div class="rest-card${over ? " over" : ""}" role="timer"><span class="t num">${over ? "+" + mmss(-left) : mmss(left)}</span><span class="msg">${msg}</span><button data-act="rest-sub" aria-label="15 seconds less">−15s</button><button data-act="rest-add" aria-label="30 seconds more">+30s</button><button data-act="rest-skip">Dismiss</button></div>`;
 }
 setInterval(() => { syncRest(); const el = $("#elapsed"); if (el && S.state.active) el.textContent = mmss((Date.now() - Date.parse(S.state.active.startedAt)) / 1000); }, 1000);
+
+/* ================= Watch & lock screen ================= */
+// A web app can't be installed on a watch, but the phone's "Now Playing" controls appear on Apple Watch, Wear OS, the lock
+// screen, headphones and car screens. With "Show on my watch" on, an open workout plays a silent track so those controls show
+// the next set and count down the rest: ⏭ marks the next set done, ⏮ undoes the last one, ⏯ ends the rest early.
+// Like any audio, it pauses music playing on the phone. "Tap my wrist" adds a notification when rest is up (phones pass it to
+// the watch); on Android/Wear OS it has "✓ Set done" and "+30 s" buttons.
+const WM = { el: null, sig: "", url: null, live: false };
+function silentURL() {
+  if (WM.url) return WM.url;
+  const n = 8000 * 5, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, n, true);
+  new Uint8Array(b, 44).fill(128); // 5 s of silence, looped
+  return (WM.url = URL.createObjectURL(new Blob([b], { type: "audio/wav" })));
+}
+// The next set to do, in the order the workout shows them (supersets and circuits go round by round).
+function nextSet(a) {
+  const its = a.items;
+  for (let i = 0; i < its.length; i++) {
+    const g = groupInfo(its, i);
+    if (g && g.start === i) {
+      const rounds = Math.max(...its.slice(g.start, g.end + 1).map((it) => it.sets.length));
+      for (let r = 0; r < rounds; r++) for (let j = g.start; j <= g.end; j++) { const x = its[j].sets[r]; if (x && !x.done && !its[j].q) return { e: j, s: r }; }
+      i = g.end; continue;
+    }
+    if (its[i].q) continue;
+    const s = its[i].sets.findIndex((x) => !x.done); if (s >= 0) return { e: i, s };
+  }
+  return null;
+}
+function setGoal(e, x) {
+  const parts = [];
+  if (x.band) parts.push(PP.bandLabel(x.band)); else if (+x.w > 0) parts.push(`${fmt(x.w)} ${S.state.units}${e.kind === "dumbbell" ? " each" : ""}`);
+  const r = x.r !== "" && x.r != null ? x.r : x.rr; if (r) parts.push(`${r} reps`); else if (x.t === "f") parts.push("max reps");
+  if (+x.s) parts.push(mmss(x.s)); if (+x.d) parts.push(`${fmt(x.d)} ${distUnit(e)}`);
+  return parts.join(" × ");
+}
+function nextLine(a) {
+  const n = a && nextSet(a); if (!n) return null;
+  const it = a.items[n.e], e = getEx(it.ex), x = it.sets[n.s], g = groupInfo(a.items, n.e), work = it.sets.filter((y) => y.t !== "w");
+  return { n, name: `${g ? g.letter + g.idx + " " : ""}${e.name}`, which: x.t === "w" ? "Warm-up" : `Set ${work.indexOf(x) + 1} of ${work.length}`, goal: setGoal(e, x) };
+}
+const watchOn = () => !!(S.state.watch && S.state.active && !PREVIEW && "mediaSession" in navigator);
+function watchStart() {
+  if (!watchOn()) return;
+  if (!WM.el) { WM.el = new Audio(silentURL()); WM.el.loop = true; WM.el.setAttribute("playsinline", ""); WM.el.addEventListener("pause", () => { if (WM.live) render(); }); }
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+  WM.el.play().then(() => { WM.live = true; watchHandlers(); watchUpdate(true); render(); }).catch(() => {});
+}
+function watchHandlers() {
+  const ms = navigator.mediaSession, h = (k, f) => { try { ms.setActionHandler(k, f); } catch {} };
+  h("nexttrack", () => watchAct("done"));
+  h("previoustrack", () => watchAct("undo"));
+  h("pause", () => watchAct("skip")); h("play", () => watchAct("skip"));
+  h("seekforward", () => watchAct("add30")); h("seekbackward", () => watchAct("sub15"));
+}
+function watchAct(act) {
+  const a = S.state.active; if (!a) return;
+  if (act === "done") { const n = nextSet(a); if (n) tickSet(n.e, n.s); }
+  else if (act === "undo") { const t = (a.ticks || []).slice().reverse().find(([e, s]) => a.items[e] && a.items[e].sets[s] && a.items[e].sets[s].done); if (t) tickSet(t[0], t[1]); }
+  else if (act === "skip") { if (a.restEndsAt) { a.restEndsAt = null; saveState(); syncRest(); } }
+  else if (act === "add30") { a.restEndsAt = new Date(Math.max(Date.now(), Date.parse(a.restEndsAt || 0)) + 30000).toISOString(); if (!a.restFrom || Date.parse(a.restFrom) < Date.now() - 36e5) a.restFrom = new Date().toISOString(); beeped = false; saveState(); syncRest(); }
+  else if (act === "sub15") { if (a.restEndsAt) { a.restEndsAt = new Date(Math.max(Date.now(), Date.parse(a.restEndsAt) - 15000)).toISOString(); saveState(); syncRest(); } }
+  if (WM.live && WM.el && WM.el.paused) WM.el.play().catch(() => {}); // the watch's ⏯ shouldn't stop the controls
+  watchUpdate(true);
+}
+function watchStop() {
+  if (!WM.live) return; WM.live = false; WM.sig = "";
+  try { WM.el && WM.el.pause(); } catch {}
+  try { const ms = navigator.mediaSession; ms.metadata = null; ms.playbackState = "none"; for (const k of ["nexttrack", "previoustrack", "pause", "play", "seekforward", "seekbackward"]) ms.setActionHandler(k, null); } catch {}
+}
+function watchUpdate(force) {
+  if (!watchOn()) { watchStop(); return; }
+  if (!WM.live || !WM.el || WM.el.paused) return; // (re)starts from a tap: browsers only play sound after one
+  const a = S.state.active, ms = navigator.mediaSession, nl = nextLine(a), end = a.restEndsAt ? Date.parse(a.restEndsAt) : 0, left = end ? (end - Date.now()) / 1000 : 0, resting = left > 0;
+  const total = resting ? Math.max(left, (end - Date.parse(a.restFrom || a.restEndsAt)) / 1000) : 0;
+  const title = !nl ? "All sets done" : resting ? `Rest · next ${nl.name}` : nl.name;
+  const artist = !nl ? "Finish the workout in the app" : [nl.which, nl.goal].filter(Boolean).join(" · ");
+  const sig = JSON.stringify([title, artist, a.restEndsAt, resting]);
+  if (!force && sig === WM.sig) return; WM.sig = sig;
+  try {
+    ms.metadata = new MediaMetadata({ title, artist, album: resting ? `Rest ${mmss(total)} · ${a.name}` : `Power Plant · ${a.name}`, artwork: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }] });
+    ms.playbackState = "playing";
+    if (ms.setPositionState) { if (resting) ms.setPositionState({ duration: total, playbackRate: 1, position: Math.min(total, Math.max(0, total - left)) }); else ms.setPositionState(); } // the watch counts the rest down by itself
+  } catch {}
+}
+// "Rest is up" as a notification, which the phone passes to the watch (a tap on the wrist).
+async function restUpAlert() {
+  try {
+    if (!S.state.watchAlert || !("Notification" in window) || Notification.permission !== "granted" || !navigator.serviceWorker) return;
+    if (document.visibilityState === "visible" && !WM.live) return; // the beep covers it when the app is on screen
+    const reg = await navigator.serviceWorker.getRegistration(); if (!reg) return;
+    const nl = nextLine(S.state.active);
+    await reg.showNotification("Rest is up", { body: nl ? `Next: ${nl.name} · ${[nl.which, nl.goal].filter(Boolean).join(" · ")}` : "All sets done. Finish your workout.", tag: "pp-rest", renotify: true, requireInteraction: false, vibrate: [300, 120, 300], icon: "icons/icon-192.png", badge: "icons/icon-192.png", actions: nl ? [{ action: "done", title: "✓ Set done" }, { action: "add30", title: "+30 s rest" }] : [] });
+  } catch {}
+}
+async function closeRestAlert() { try { const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration()); if (reg) for (const n of await reg.getNotifications({ tag: "pp-rest" })) n.close(); } catch {} }
+if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (ev) => { if (ev.data && ev.data.pp === "watch") watchAct(ev.data.act); });
+function watchChip() {
+  if (!S.state.watch || PREVIEW || !("mediaSession" in navigator)) return "";
+  return WM.live && WM.el && !WM.el.paused ? `<button class="watch-chip on" data-act="watch-pause" title="Showing on your watch and lock screen">⌚ On your watch</button>`
+    : `<button class="watch-chip" data-act="watch-go">⌚ Show on watch</button>`;
+}
 
 /* ================= Rendering: shared ================= */
 function header(eyebrow, title, right = "") { return `<div class="topline"><div style="min-width:0"><div class="eyebrow">${eyebrow}</div><h1>${title}</h1></div>${right}</div>`; }
@@ -926,7 +1045,7 @@ function renderWorkout() {
     : S.ui.confirm === "finish"
     ? `<div class="panel"><b>Finish with unchecked sets?</b><span class="sub">Unchecked working sets on exercises you started count as missed. Exercises with no checked sets are skipped.</span><div class="row end"><button class="btn ghost" data-act="confirm-no">Back</button><button class="btn primary" data-act="finish-yes">Finish</button></div></div>`
     : "";
-  return `${header(a.editing ? `Editing · ${dateLabel(a.startedAt)}` : `In progress · <span id="elapsed" class="num">${mmss((Date.now() - Date.parse(a.startedAt)) / 1000)}</span>`, esc(a.name), `${PREVIEW ? `<span class="sync cloud">Preview · not saved</span>` : COACH_Q !== null ? `<span class="sync cloud">Saves to ${esc(S.coachClient ? S.coachClient.name : "client")}</span>` : `<span class="sync cloud" title="Every number you type is saved right away"><i></i>Saved on this phone</span>`}`)}
+  return `${header(a.editing ? `Editing · ${dateLabel(a.startedAt)}` : `In progress · <span id="elapsed" class="num">${mmss((Date.now() - Date.parse(a.startedAt)) / 1000)}</span>`, esc(a.name), `${PREVIEW ? `<span class="sync cloud">Preview · not saved</span>` : COACH_Q !== null ? `<span class="sync cloud">Saves to ${esc(S.coachClient ? S.coachClient.name : "client")}</span>` : `<span class="sync cloud" title="Every number you type is saved right away"><i></i>Saved on this phone</span>`}${a.editing ? "" : watchChip()}`)}
     ${coachChanged ? `<div class="msg action" style="align-self:stretch"><span class="grow">Your coach changed this workout after you started it.</span><button class="btn small primary" data-act="wk-refresh">Use the new version</button></div><p class="note">Exercises you’ve already ticked sets on keep what you logged.</p>` : ""}
     ${a.coachNote ? `<div class="coach-note">${PP.richText(a.coachNote)}</div>` : ""}${a.warmup ? `<div class="coach-note"><b>Warm-up:</b> ${PP.richText(a.warmup)}</div>` : ""}
     ${blocks.join("") || `<div class="empty">No exercises yet. Add your first one below.</div>`}
@@ -1434,6 +1553,11 @@ function renderSetup() {
       <div class="field"><label for="rok">Other working sets</label><input id="rok" type="text" inputmode="numeric" value="${st.restOk}" data-field="restOk"></div>
       <div class="field"><label for="rfail">After falling short of the range</label><input id="rfail" type="text" inputmode="numeric" value="${st.restFail}" data-field="restFail"></div>
     </section>
+    <section class="panel"><h2>Watch</h2>
+      <label class="chkrow"><input type="checkbox" data-act="watch-opt" data-k="watch" ${st.watch ? "checked" : ""}><span><b>Show workouts on my watch and lock screen</b><br><span class="sub">Uses your phone’s music controls, so it works on Apple Watch, Wear OS, headphones and car screens. They show the next set and count down your rest. <b>⏭</b> marks the set done, <b>⏮</b> undoes the last one, <b>⏯</b> ends the rest early. While it’s on, music playing on this phone pauses.</span></span></label>
+      <label class="chkrow"><input type="checkbox" data-act="watch-opt" data-k="watchAlert" ${st.watchAlert ? "checked" : ""}><span><b>Tap my wrist when rest is up</b><br><span class="sub">A notification your phone passes to your watch. On Android and Wear OS it has “✓ Set done” and “+30 s” buttons.${/iPhone|iPad/.test(navigator.userAgent) ? " On iPhone this needs Power Plant added to your Home Screen, and works best with the setting above on." : ""}</span></span></label>
+      <span class="note">Keep your phone nearby with the workout open; the watch shows what the phone sends it.</span>
+    </section>
     <section class="panel"><h2>Backup</h2>
       <span class="sub">${CL.user ? "Your data is saved to your account. A backup file is an extra copy you can keep." : "Your data is stored only on this device. Save a backup now and then, and before switching phones."}</span>
       <div class="row"><button class="btn" data-act="backup">Save backup file</button><label class="btn ghost" for="restore" role="button" tabindex="0">Restore from backup</label><input type="file" id="restore" accept=".json,application/json" hidden></div>
@@ -1474,7 +1598,7 @@ function render() {
   msgBadge();
   if (focusedId && focusedId !== "pick-q") { const el = document.getElementById(focusedId); if (el && el.closest("#app")) el.focus(); }
   if (S.ui.summary && S.ui.summary.confetti && v === "workout") { S.ui.summary.confetti = false; confetti(); }
-  syncRest();
+  syncRest(); watchUpdate();
 }
 const VIEWS = ["workout", "program", "plan", "history", "coach", "setup"];
 function route() {
@@ -1512,17 +1636,7 @@ document.addEventListener("click", async (ev) => {
     case "prog-sample": S.program = PPSample.program(); try { localStorage.removeItem("pp1.program"); } catch {} toast("Back to the sample program."); render(); break;
     case "open-day": S.ui.openDay = S.ui.openDay === b.dataset.k ? null : b.dataset.k; render(); break;
     case "wk-refresh": if (refreshActive()) { render(); toast("Updated to your coach’s latest version."); } break;
-    case "set-done": {
-      const it = a.items[+b.dataset.e], x = it.sets[+b.dataset.s], e = getEx(it.ex);
-      x.done = !x.done;
-      if (x.done && x.rr && (x.r === "" || x.r == null)) x.r = parseInt(x.rr, 10) || ""; // a rep range left blank logs its low end
-      fillBackoffs(it);
-      const g = groupInfo(a.items, +b.dataset.e);
-      if (x.done && g && !g.last && x.t !== "w") { a.restEndsAt = null; toast(`No rest. Next: ${g.letter}${g.idx + 1} ${getEx(a.items[g.start + g.idx].ex).name}`); }
-      else if (x.done) { const fm = it.rx && it.rx.format; startRest(x.t === "w" ? "warm" : !it.rx && e.track === "wr" && x.r < e.repsMin ? "fail" : "ok", e, fm ? (fm.t === "emom" ? fm.every : fm.rest) : g ? groupRest(a.items, g) : it.rx && it.rx.rest); }
-      else a.restEndsAt = null;
-      saveState(); render(); break;
-    }
+    case "set-done": tickSet(+b.dataset.e, +b.dataset.s); break;
     case "set-type": { const x = a.items[+b.dataset.e].sets[+b.dataset.s]; x.t = SET_TYPES[(SET_TYPES.indexOf(x.t) + 1) % SET_TYPES.length]; saveState(); render(); break; }
     case "set-add": { const it = a.items[i]; const last = it.sets[it.sets.length - 1]; it.sets.push({ ...newSet(it.ex, last && last.t !== "w" ? last.t : "n", last), done: false }); saveState(); render(); break; }
     case "set-rm": { const it = a.items[i]; if (it.sets.length > 1) { it.sets.pop(); saveState(); render(); } break; }
@@ -1541,7 +1655,7 @@ document.addEventListener("click", async (ev) => {
     case "wedit": if (S.ui.viewW) { S.ui.viewW = null; renderSheet(); } editWorkout(b.dataset.id); break;
     case "cancel-yes": st.active = null; S.ui.confirm = null; releaseWake(); saveState(); render(); break;
     case "confirm-no": S.ui.confirm = null; render(); break;
-    case "rest-sub": if (a?.restEndsAt) { a.restEndsAt = new Date(Math.max(Date.now(), Date.parse(a.restEndsAt) - 15000)).toISOString(); saveState(); syncRest(); } break;
+    case "rest-sub": if (a?.restEndsAt) { a.restEndsAt = new Date(Math.max(Date.now(), Date.parse(a.restEndsAt) - 15000)).toISOString(); saveState(); syncRest(); watchUpdate(true); } break;
     case "link": {
       const A = a.items[i], B = a.items[i + 1]; if (!B) break;
       if (A.group && B.group === A.group) B.group = null;
@@ -1549,8 +1663,18 @@ document.addEventListener("click", async (ev) => {
       a.items.forEach((x, j) => { if (x.group && !groupInfo(a.items, j)) x.group = null; });
       saveState(); render(); break;
     }
-    case "rest-add": if (a?.restEndsAt) { a.restEndsAt = new Date(Math.max(Date.now(), Date.parse(a.restEndsAt)) + 30000).toISOString(); beeped = false; saveState(); syncRest(); } break;
-    case "rest-skip": if (a) { a.restEndsAt = null; saveState(); syncRest(); } break;
+    case "rest-add": if (a?.restEndsAt) { a.restEndsAt = new Date(Math.max(Date.now(), Date.parse(a.restEndsAt)) + 30000).toISOString(); beeped = false; saveState(); syncRest(); watchUpdate(true); } break;
+    case "rest-skip": if (a) { a.restEndsAt = null; saveState(); syncRest(); watchUpdate(true); } break;
+    case "watch-go": watchStart(); break;
+    case "watch-pause": watchStop(); render(); toast("Watch controls off for this workout. Tap ⌚ to turn them back on."); break;
+    case "watch-opt": { const k = b.dataset.k; st[k] = b.checked; saveState();
+      if (k === "watch" && b.checked) { if (!("mediaSession" in navigator)) toast("This browser can’t show workouts on the lock screen or a watch."); else watchStart(); }
+      if (k === "watch" && !b.checked) watchStop();
+      if (k === "watchAlert" && b.checked) {
+        if (!("Notification" in window) || !navigator.serviceWorker) { st.watchAlert = false; saveState(); toast(/iPhone|iPad/.test(navigator.userAgent) ? "On iPhone, add Power Plant to your Home Screen first (Share → Add to Home Screen), then turn this on there." : "This browser can’t show notifications."); render(); break; }
+        Notification.requestPermission().then((r) => { if (r !== "granted") { st.watchAlert = false; saveState(); toast("Notifications are blocked for Power Plant. Allow them in your phone’s settings, then try again."); } render(); });
+      }
+      render(); break; }
     case "summary-done": S.ui.summary = null; render(); break;
     case "add-ex": openPicker(b.dataset.target); break;
     case "ann-hide": S.state.annHidden = { ...(S.state.annHidden || {}), [b.dataset.id]: ((S.ann || []).find((a) => a.id === b.dataset.id) || {}).updated_at || 1 }; saveState(); render(); break; // an edited announcement shows again
