@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.10.0";
+const APP_VERSION = "0.10.1";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -792,9 +792,22 @@ let beeped = false, wake = null, audioCtx = null;
 async function requestWake() { try { if (!wake && navigator.wakeLock) { wake = await navigator.wakeLock.request("screen"); wake.addEventListener("release", () => (wake = null)); } } catch {} }
 function releaseWake() { try { wake?.release(); } catch {} wake = null; }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.state.active) requestWake(); });
+// Rest-up beep. It mixes over your music instead of lowering it (iPhone), and lets go of the speaker right after,
+// so music goes back to full volume (Android). When the "Rest is up" notification is on and the app isn't on screen,
+// the notification does the alerting and the app stays quiet. "Beep when rest is up" in Profile turns it off.
+let beepOff = null;
+function audioSessionForBeep() { try { if (navigator.audioSession && !WM.live) navigator.audioSession.type = "ambient"; } catch {} }
+function primeAudio() { // called from a tap, so the phone lets the app play the beep later
+  if (S.state.restSound === false) return;
+  try { audioSessionForBeep(); if (!audioCtx) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); audioCtx.suspend?.(); } } catch {}
+}
 function beep() {
-  try {
+  const notifying = S.state.watchAlert && document.visibilityState === "hidden" && "Notification" in window && Notification.permission === "granted";
+  if (S.state.restSound !== false && !notifying) try {
+    audioSessionForBeep();
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume?.();
+    clearTimeout(beepOff); beepOff = setTimeout(() => { try { audioCtx && audioCtx.suspend?.(); } catch {} }, 1200);
     [0, 0.25, 0.5].forEach((t) => {
       const o = audioCtx.createOscillator(), g = audioCtx.createGain();
       o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
@@ -808,6 +821,7 @@ function beep() {
 }
 // Tick (or untick) one set: from the ✓ button, or from a watch / lock-screen button.
 function tickSet(ei, si) {
+  primeAudio();
   const a = S.state.active, it = a && a.items[ei], x = it && it.sets[si]; if (!x) return;
   const e = getEx(it.ex);
   x.done = !x.done;
@@ -1552,11 +1566,12 @@ function renderSetup() {
       <div class="field"><label for="rheavy">Heavy barbell sets (6 reps or fewer)</label><input id="rheavy" type="text" inputmode="numeric" value="${st.restHeavy}" data-field="restHeavy"></div>
       <div class="field"><label for="rok">Other working sets</label><input id="rok" type="text" inputmode="numeric" value="${st.restOk}" data-field="restOk"></div>
       <div class="field"><label for="rfail">After falling short of the range</label><input id="rfail" type="text" inputmode="numeric" value="${st.restFail}" data-field="restFail"></div>
+      <label class="chkrow"><input type="checkbox" data-act="watch-opt" data-k="restSound" ${st.restSound !== false ? "checked" : ""}><span><b>Beep when rest is up</b><br><span class="sub">Off: the phone only vibrates (and your watch, if “Tap my wrist” is on).</span></span></label>
     </section>
     <section class="panel"><h2>Watch</h2>
       <label class="chkrow"><input type="checkbox" data-act="watch-opt" data-k="watch" ${st.watch ? "checked" : ""}><span><b>Show workouts on my watch and lock screen</b><br><span class="sub">Uses your phone’s music controls, so it works on Apple Watch, Wear OS, headphones and car screens. They show the next set and count down your rest. <b>⏭</b> marks the set done, <b>⏮</b> undoes the last one, <b>⏯</b> ends the rest early. While it’s on, music playing on this phone pauses.</span></span></label>
       <label class="chkrow"><input type="checkbox" data-act="watch-opt" data-k="watchAlert" ${st.watchAlert ? "checked" : ""}><span><b>Tap my wrist when rest is up</b><br><span class="sub">A notification your phone passes to your watch. On Android and Wear OS it has “✓ Set done” and “+30 s” buttons.${/iPhone|iPad/.test(navigator.userAgent) ? " On iPhone this needs Power Plant added to your Home Screen, and works best with the setting above on." : ""}</span></span></label>
-      <span class="note">Keep your phone nearby with the workout open; the watch shows what the phone sends it.</span>
+      <span class="note">Keep your phone nearby with the workout open; the watch shows what the phone sends it. If the “Rest is up” notification lowers your music, set its sound to silent on your phone (Android: Settings › Notifications › Chrome, or long-press the notification).</span>
     </section>
     <section class="panel"><h2>Backup</h2>
       <span class="sub">${CL.user ? "Your data is saved to your account. A backup file is an extra copy you can keep." : "Your data is stored only on this device. Save a backup now and then, and before switching phones."}</span>
