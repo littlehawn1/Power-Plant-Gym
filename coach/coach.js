@@ -91,6 +91,7 @@ async function loadCloud() {
   for (const r of wo.data) d.logs.push({ ...(r.data || {}), id: r.id, clientId: r.client_id });
   for (const n of dn.data) (d.dayNotes[n.client_id] = d.dayNotes[n.client_id] || {})[n.day] = n.note;
   const s = (gs.data.find((x) => x.key === "coach") || {}).data || {};
+  d.merges = gs.data.filter((x) => /^backup:merge:/.test(x.key) && x.data).map((x) => ({ ...x.data, key: x.key, undone: x.data.undone || false })).sort((a, b) => (a.at < b.at ? 1 : -1));
   d.custom = s.custom || {}; if (s.maxTemplates) d.maxTemplates = s.maxTemplates; if (s.warmupDefault) d.warmupDefault = s.warmupDefault; if (s.qMarked) d.qMarked = true; if (Array.isArray(s.bands) && s.bands.length) d.bands = s.bands;
   d.noArchive = noArchive;
   migrate(d);
@@ -542,6 +543,133 @@ function renderFeed() {
 /* ---- Exercises: the gym's library plus the ones coaches added ---- */
 const GYMV = window.PPVideos || {};
 const videoOf = (m) => (m && m.video) || GYMV[m && m.id] || "";
+
+/* ---- QA-026: merge duplicate exercises ----
+   Pick the exercises that are really the same, choose the one to keep and which name, category, equipment, video, guide
+   and recorded fields win. Before anything changes, a full backup of everything touched is saved (in the gym's data and
+   as a download). Then every saved program, client program, logged workout and max moves to the kept exercise; the
+   others are marked deleted with a pointer to it (never erased, so old references still have a name). Undo restores
+   the backup. */
+const normName = (n) => String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+function dupGroups() {
+  const g = {};
+  for (const id of new Set([...Object.keys(LIB), ...Object.keys(db.custom)])) { const m = exMeta(id); if (!m || m.deleted || m.kind === "question") continue; const k = normName(m.name); if (k) (g[k] = g[k] || []).push(id); }
+  return Object.values(g).filter((x) => x.length > 1).sort((a, b) => exMeta(a[0]).name.localeCompare(exMeta(b[0]).name));
+}
+function usageOf(id) {
+  const progs = db.programs.filter((p) => (p.days || []).some((d) => (d.blocks || []).some((b) => b.ex === id)));
+  return { saved: progs.filter((p) => p.template).length, client: progs.filter((p) => !p.template).length,
+    logs: db.logs.filter((l) => (l.exercises || []).some((e) => e.ex === id)).length,
+    maxes: db.clients.filter((c) => c.maxes && c.maxes[id]).length, checks: MS.list.filter((m) => m.ex === id).length };
+}
+const usageTotal = (u) => u.saved + u.client + u.logs + u.maxes + u.checks;
+const MERGE_FIELDS = [
+  ["name", "Name", (id) => exMeta(id).name || ""],
+  ["muscle", "Muscle / category", (id) => exMeta(id).muscle || ""],
+  ["kind", "Equipment", (id) => exMeta(id).kind || ""],
+  ["fields", "What clients record", (id) => fieldsText(exMeta(id).fields || defaultFields(id))],
+  ["video", "Video", (id) => videoOf(exMeta(id)) || ""],
+  ["guide", "How-to guide", (id) => { const g = guideFor(id); return g ? `${(g.s || []).length} steps, ${(g.c || []).length} cues${g === baseGuide(id) ? " (the app’s)" : ""}` : ""; }],
+];
+function mergeOpen(ids) {
+  ids = [...new Set(ids)].filter((id) => !exMeta(id).deleted);
+  if (ids.length < 2) { toast("Pick at least two exercises to merge."); return; }
+  const keep = [...ids].sort((a, b) => (isBuiltIn(b) - isBuiltIn(a)) || (usageTotal(usageOf(b)) - usageTotal(usageOf(a))) || (!!videoOf(exMeta(b)) - !!videoOf(exMeta(a))))[0];
+  UI.merge = { ids, keep, pick: {} };
+  mergeDefaults();
+  openModal(`<div id="merge">${mergeHTML()}</div>`);
+}
+function mergeDefaults() { // each field: the kept exercise's value, or the first other one that has a value
+  const M = UI.merge;
+  for (const [f, , get] of MERGE_FIELDS) M.pick[f] = get(M.keep) ? M.keep : M.ids.find((id) => get(id)) || M.keep;
+}
+function mergeHTML() {
+  const M = UI.merge, dups = M.ids.filter((x) => x !== M.keep);
+  const use = (id) => { const u = usageOf(id), parts = [u.saved && `${u.saved} saved program${u.saved === 1 ? "" : "s"}`, u.client && `${u.client} client program${u.client === 1 ? "" : "s"}`, u.logs && `${u.logs} logged workout${u.logs === 1 ? "" : "s"}`, u.maxes && `${u.maxes} client max${u.maxes === 1 ? "" : "es"}`, u.checks && `${u.checks} form check${u.checks === 1 ? "" : "s"}`].filter(Boolean); return parts.join(", ") || "not used anywhere"; };
+  const rows = MERGE_FIELDS.map(([f, label, get]) => {
+    const opts = []; for (const id of M.ids) { const v = get(id); if (v && !opts.some((o) => o.v === v)) opts.push({ id, v }); }
+    if (!opts.length) return "";
+    return `<tr><th>${label}</th><td>${opts.map((o) => `<label class="mg-opt"><input type="radio" name="mg-${f}" data-act="mg-pick" data-f="${f}" data-id="${esc(o.id)}" ${get(M.pick[f]) === o.v ? "checked" : ""}> <span>${f === "video" ? `<a href="${esc(o.v)}" target="_blank" rel="noopener">${esc(o.v.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40))}</a>` : esc(o.v)}</span></label>`).join("")}${opts.length > 1 ? "" : `<span class="sub"> (same for all)</span>`}</td></tr>`;
+  }).join("");
+  const conflicts = db.clients.filter((c) => c.maxes && M.ids.filter((id) => c.maxes[id]).length > 1);
+  return `<div class="row"><div class="grow"><div class="eyebrow">Merge ${M.ids.length} exercises into one</div><h2>${esc(exMeta(M.keep).name)}</h2></div><button class="btn small ghost" data-act="modal-close">Cancel</button></div>
+    <h3>Keep which one?</h3>
+    <div class="mg-list">${M.ids.map((id) => `<label class="mg-ex${id === M.keep ? " on" : ""}"><input type="radio" name="mg-keep" data-act="mg-keep" data-id="${esc(id)}" ${id === M.keep ? "checked" : ""}><span><b>${esc(exMeta(id).name)}</b> <span class="sub">${isBuiltIn(id) ? "came with the app" : "added by coaches"} · ${esc(exMeta(id).kind || "other")}</span><br><span class="sub">Used in: ${use(id)}</span></span></label>`).join("")}</div>
+    <h3>Which details to keep</h3><table class="mg-fields">${rows}</table>
+    <div class="mg-sum"><b>What happens:</b> ${dups.map((id) => `“${esc(exMeta(id).name)}”`).join(", ")} ${dups.length === 1 ? "is" : "are"} replaced by “${esc(get0("name"))}” in every saved program, client program, logged workout and max${conflicts.length ? ` (${conflicts.length} client${conflicts.length === 1 ? " has" : "s have"} maxes on more than one: the kept exercise’s values stay, gaps are filled from the others)` : ""}. ${dups.length === 1 ? "It is" : "They are"} then marked deleted, pointing to the kept one; nothing is erased. A backup of everything touched is saved first, and Undo puts it all back.</div>
+    <div class="row"><span class="grow sub" id="mg-err" role="alert"></span><button class="btn primary" data-act="mg-go">Merge into “${esc(get0("name"))}”</button></div>`;
+  function get0(f) { const g = MERGE_FIELDS.find((x) => x[0] === f)[2]; return g(M.pick[f]) || exMeta(M.keep).name; }
+}
+function mergeRedraw() { const el = $("#merge"); if (el) keepScroll(() => { el.innerHTML = mergeHTML(); }); }
+const logRow = (l) => { const data = { ...l }; delete data.clientId; return { id: l.id, client_id: l.clientId, done_at: l.date, data }; };
+async function mergeApply() {
+  const M = UI.merge, keep = M.keep, dups = M.ids.filter((x) => x !== keep), all = new Set(M.ids), at = new Date().toISOString();
+  const btn = $("[data-act='mg-go']"), err = $("#mg-err"); if (btn) { btn.disabled = true; btn.textContent = "Merging…"; }
+  const progs = db.programs.filter((p) => (p.days || []).some((d) => (d.blocks || []).some((b) => all.has(b.ex))));
+  const logs = db.logs.filter((l) => (l.exercises || []).some((e) => all.has(e.ex)));
+  const maxes = {}; for (const c of db.clients) for (const id of M.ids) if (c.maxes && c.maxes[id]) (maxes[c.id] = maxes[c.id] || {})[id] = clone(c.maxes[id]);
+  const backup = { kind: "exercise-merge", at, by: me().name, keep, dups, names: Object.fromEntries(M.ids.map((id) => [id, exMeta(id).name])),
+    custom: Object.fromEntries(M.ids.map((id) => [id, db.custom[id] ? clone(db.custom[id]) : null])), programs: progs.map(clone), logs: logs.map(clone), maxes };
+  const key = "backup:merge:" + at;
+  if (db.cloud) {
+    const { error } = await Cloud.client().from("gym_settings").upsert({ key, data: backup, updated_at: at });
+    if (error) { if (btn) { btn.disabled = false; btn.textContent = "Try again"; } if (err) err.textContent = "The backup couldn’t be saved, so nothing was changed: " + Cloud.friendly(error); return; }
+  }
+  try { const blob = new Blob([JSON.stringify(backup, null, 1)], { type: "application/json" }), url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = `exercise-merge-backup-${todayISO()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); } catch {}
+  // 1. the kept exercise gets the chosen details
+  const val = (f) => MERGE_FIELDS.find((x) => x[0] === f)[2](UI.merge.pick[f]);
+  const src = (f) => exMeta(M.pick[f]), nm = { ...(db.custom[keep] || {}) };
+  for (const f of ["name", "muscle", "kind"]) { const v = src(f)[f]; if (isBuiltIn(keep) && LIB[keep][f] === v) delete nm[f]; else if (v) nm[f] = v; }
+  const vid = videoOf(src("video")); if (vid && vid !== GYMV[keep]) nm.video = vid; else delete nm.video;
+  const flds = src("fields").fields || defaultFields(M.pick.fields); if (JSON.stringify(flds) !== JSON.stringify(defaultFields(keep))) nm.fields = flds; else delete nm.fields;
+  if (M.pick.guide !== keep) { const g = guideFor(M.pick.guide); if (g) nm.guide = clone(g); }
+  if (!isBuiltIn(keep)) { nm.name = nm.name || exMeta(keep).name; nm.track = nm.track || exMeta(keep).track || "wr"; }
+  if (Object.keys(nm).length) db.custom[keep] = nm; else delete db.custom[keep];
+  // 2. every reference moves to the kept exercise
+  for (const p of progs) for (const d of p.days || []) for (const b of d.blocks || []) if (all.has(b.ex) && b.ex !== keep) b.ex = keep;
+  for (const l of logs) for (const e of l.exercises || []) if (all.has(e.ex) && e.ex !== keep) { e.mergedFrom = e.ex; e.ex = keep; e.name = exMeta(keep).name; }
+  for (const c of db.clients) {
+    if (!c.maxes) continue; const have = M.ids.filter((id) => c.maxes[id]); if (!have.length) continue;
+    const out = { ...(c.maxes[keep] || {}) };
+    for (const id of have) { if (id === keep) continue; const m = c.maxes[id];
+      for (const f of ["rm5", "rm1"]) if (m[f] > 0) out[f] = Math.max(out[f] || 0, m[f]);
+      if (!(out.target > 0) && m.target > 0) out.target = m.target; if (!out.pending && m.pending) out.pending = m.pending;
+      delete c.maxes[id]; }
+    c.maxes[keep] = out;
+  }
+  // 3. the duplicates are marked deleted, pointing to the kept one
+  for (const id of dups) db.custom[id] = { ...(db.custom[id] || (isBuiltIn(id) ? {} : { ...exMeta(id) })), deleted: true, mergedInto: keep };
+  save();
+  if (db.cloud && logs.length) {
+    const { error } = await Cloud.client().from("workouts").upsert(logs.map(logRow));
+    if (error) toast("Programs and maxes were merged, but some logged workouts didn’t update: " + Cloud.friendly(error) + " Undo puts everything back.");
+  }
+  db.merges = [{ key, ...backup }, ...(db.merges || [])];
+  closeModal(); UI.merge = null; route();
+  toast(`Merged into “${exMeta(keep).name}”: ${progs.length} program${progs.length === 1 ? "" : "s"}, ${logs.length} logged workout${logs.length === 1 ? "" : "s"} updated.`, { act: "mg-undo", label: "Undo" });
+}
+async function mergeUndo(key) {
+  const b = (db.merges || []).find((x) => x.key === key); if (!b || b.undone) return;
+  for (const [id, v] of Object.entries(b.custom)) { if (v) db.custom[id] = clone(v); else delete db.custom[id]; }
+  for (const p of b.programs) { const i = db.programs.findIndex((x) => x.id === p.id); if (i >= 0) db.programs[i] = clone(p); }
+  for (const l of b.logs) { const i = db.logs.findIndex((x) => x.id === l.id); if (i >= 0) db.logs[i] = clone(l); }
+  const ids = [b.keep, ...b.dups];
+  for (const c of db.clients) { if (!c.maxes) continue; const was = b.maxes[c.id] || {}; for (const id of ids) { if (was[id]) c.maxes[id] = clone(was[id]); else delete c.maxes[id]; } }
+  b.undone = true; save();
+  if (db.cloud) {
+    if (b.logs.length) await Cloud.client().from("workouts").upsert(b.logs.map(logRow));
+    await Cloud.client().from("gym_settings").upsert({ key: b.key, data: { ...b, key: undefined, undone: new Date().toISOString() }, updated_at: new Date().toISOString() });
+  }
+  route(); toast(`Merge undone: “${b.names[b.keep]}” and ${b.dups.map((id) => `“${b.names[id]}”`).join(", ")} are back as they were.`);
+}
+function mergePanelHTML() {
+  const groups = dupGroups(), past = (db.merges || []).slice(0, 10);
+  if (!groups.length && !past.length) return "";
+  return `<details class="panel mg-panel" ${UI.mgOpen ? "open" : ""} id="mg-panel"><summary><b>Duplicates</b> <span class="sub">${groups.length ? `${groups.length} group${groups.length === 1 ? "" : "s"} of exercises with the same name` : "none found"}${past.length ? ` · ${past.length} past merge${past.length === 1 ? "" : "s"}` : ""}</span></summary>
+    ${groups.length ? `<p class="sub">Same name apart from capitals, spaces and punctuation. Open one to choose what to keep; nothing changes until you confirm.</p><div class="mg-groups">${groups.map((g) => `<div class="mg-g"><span class="grow">${g.map((id) => esc(exMeta(id).name)).join(" · ")} <span class="sub">(${g.length})</span></span><button class="btn small" data-act="mg-open" data-ids="${esc(g.join(","))}">Review and merge…</button></div>`).join("")}</div>` : ""}
+    ${past.length ? `<h3>Past merges</h3>${past.map((b) => `<div class="mg-g"><span class="grow">${b.dups.map((id) => `“${esc(b.names[id])}”`).join(", ")} → “${esc(b.names[b.keep])}” <span class="sub">${esc(dateLabel(b.at))}${b.by ? " · " + esc(b.by) : ""}${b.undone ? " · undone" : ""}</span></span>${b.undone ? "" : `<button class="btn small ghost" data-act="mg-undo-key" data-key="${esc(b.key)}">Undo</button>`}</div>`).join("")}` : ""}
+  </details>`;
+}
 function exUses(id) { return db.programs.filter((p) => (p.days || []).some((d) => (d.blocks || []).some((b) => b.ex === id))); }
 function exListHTML() {
   const q = (UI.exQ || "").trim().toLowerCase(), f = UI.exF || "all";
@@ -565,6 +693,7 @@ function renderExercises() {
     <p class="sub">All ${n} exercises coaches can put in a program. The gym’s exercises come with the app, and many have a video from the gym’s YouTube channel. Click any exercise to change its name, category, equipment, video or what clients record, or to delete it. Changes are saved for every coach and reach clients with their programs.</p>
     <div class="row"><input class="in grow" id="ex-q" placeholder="Search by name, muscle or equipment" value="${esc(UI.exQ || "")}" autocomplete="off">
       <select class="in" id="ex-f" aria-label="Show"><option value="all">All</option><option value="yours" ${UI.exF === "yours" ? "selected" : ""}>Added by coaches</option><option value="video" ${UI.exF === "video" ? "selected" : ""}>With a video</option><option value="novideo" ${UI.exF === "novideo" ? "selected" : ""}>Without a video</option><option value="changed" ${UI.exF === "changed" ? "selected" : ""}>Gym exercises you edited</option><option value="questions" ${UI.exF === "questions" ? "selected" : ""}>Check-in questions</option><option value="deleted" ${UI.exF === "deleted" ? "selected" : ""}>Deleted</option></select></div>
+    ${mergePanelHTML()}
     <div id="ex-list">${exListHTML()}</div>`;
 }
 // The written guide clients see under "How to": coaches' version if they wrote one, else the app's.
@@ -1258,6 +1387,7 @@ document.addEventListener("input", (ev) => {
 });
 document.addEventListener("change", (ev) => { if (ev.target.id === "cf-coach") { UI.cCoach = ev.target.value; filterClients(); } });
 document.addEventListener("toggle", (ev) => { const hk = ev.target && ev.target.dataset && ev.target.dataset.hk; if (hk) { if (ev.target.open) histOpen.add(hk); else histOpen.delete(hk); } }, true);
+document.addEventListener("toggle", (ev) => { if (ev.target && ev.target.id === "mg-panel") UI.mgOpen = ev.target.open; }, true);
 document.addEventListener("toggle", (ev) => { if (ev.target && ev.target.id === "sess-more") UI.sessAll = ev.target.open; }, true); // keep "other exercises" open or shut between workouts
 // Drag and drop on the client calendar.
 let dragKey = null;
@@ -1334,6 +1464,12 @@ document.addEventListener("click", (ev) => {
       const url = URL.createObjectURL(blob), el = document.createElement("a"); el.href = url; el.download = `power-plant-exercises-${todayISO()}.json`; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
       toast(`Downloaded ${list.length} exercises.`); break; }
     case "ex-open": openExercise(t.dataset.id); break;
+    case "mg-open": mergeOpen(t.dataset.ids.split(",")); break;
+    case "mg-keep": UI.merge.keep = t.dataset.id; mergeDefaults(); mergeRedraw(); break;
+    case "mg-pick": UI.merge.pick[t.dataset.f] = t.dataset.id; mergeRedraw(); break;
+    case "mg-go": mergeApply(); break;
+    case "mg-undo": if (db.merges && db.merges[0]) mergeUndo(db.merges[0].key); $("#toast").hidden = true; break;
+    case "mg-undo-key": mergeUndo(t.dataset.key); break;
     case "ex-create": { const v = readExForm(); if (!v) break;
       const clash = allEx(true).find((m) => m.name.toLowerCase() === v.name.toLowerCase());
       if (clash && clash.deleted) { toast(`“${clash.name}” was deleted. Restore it from the Deleted filter.`); break; }
