@@ -36,7 +36,7 @@
   const exact = (v) => { const r = Math.round(v * 100) / 100; return r.toLocaleString(undefined, { maximumFractionDigits: 2 }); };
 
   // The share card: an image made for sharing (portrait 4:5), drawn on a canvas.
-  async function card({ title, total, units, cmp, date }) {
+  async function card({ title, total, units, cmp, date, brand = "POWER PLANT", footer = "POWER PLANT GYM" }) {
     const W = 1080, H = 1350, c = document.createElement("canvas"); c.width = W; c.height = H;
     const g = c.getContext("2d"), ORANGE = "#f07521", INK = "#1d1e20", GREY = "#a9abae";
     try { await Promise.all(["800 160px 'Barlow Condensed'", "700 48px Inter", "800 48px Inter"].map((f) => document.fonts.load(f))); } catch {}
@@ -48,9 +48,9 @@
     // wordmark: barbell + POWER PLANT
     const bar = (x, y, s) => { g.fillStyle = INK; const r = (a, b, w, h) => { g.beginPath(); g.roundRect(x + a * s, y + b * s, w * s, h * s, 4 * s); g.fill(); };
       r(0, 14, 10, 16); r(10, 2, 14, 40); r(26, 8, 10, 28); r(36, 19, 52, 6); r(88, 8, 10, 28); r(100, 2, 14, 40); r(114, 14, 10, 16); };
-    g.font = `800 64px ${D}`; const wm = g.measureText("POWER PLANT").width, barW = 124 * 1.2, x0 = (W - (barW + 24 + wm)) / 2;
+    g.font = `800 64px ${D}`; const wm = g.measureText(brand).width, barW = 124 * 1.2, x0 = (W - (barW + 24 + wm)) / 2;
     bar(x0, 74, 1.2);
-    g.fillStyle = INK; g.textAlign = "left"; g.textBaseline = "alphabetic"; g.fillText("POWER PLANT", x0 + barW + 24, 124);
+    g.fillStyle = INK; g.textAlign = "left"; g.textBaseline = "alphabetic"; g.fillText(brand, x0 + barW + 24, 124);
     g.textAlign = "center";
     fit("NICE WORK!", 800, 190, D, W - 120); g.fillText("NICE WORK!", W / 2, 360);
     fit(title, 700, 46, B, W - 120); g.fillText(title, W / 2, 432);
@@ -64,7 +64,7 @@
       g.fillStyle = INK; fit(`That’s about ${cmp.text}!`, 800, 58, B, W - 100); g.fillText(`That’s about ${cmp.text}!`, W / 2, 1150);
     }
     g.fillStyle = GREY; g.font = `700 36px ${B}`; g.fillText(date, W / 2, H - 98);
-    g.fillStyle = ORANGE; g.font = `800 44px ${D}`; g.fillText("POWER PLANT GYM", W / 2, H - 44);
+    g.fillStyle = ORANGE; g.font = `800 44px ${D}`; g.fillText(footer, W / 2, H - 44);
     return await new Promise((ok) => c.toBlob(ok, "image/png"));
   }
   root.PPVictory = { THINGS, pick, svg, card, exact };
