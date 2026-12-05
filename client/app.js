@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.10.1";
+const APP_VERSION = "0.11.0";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -842,11 +842,13 @@ function startRest(kind, e, rxRest) {
   a.restEndsAt = new Date(Date.now() + secs * 1000).toISOString(); a.restFrom = new Date().toISOString(); a.restFailed = kind === "fail"; beeped = false;
   requestWake();
 }
+// QA-031: when a rest runs out, the same bottom popup as "No rest. Next: …" names the next movement (superset/circuit order).
+function restDoneToast() { const nl = nextLine(S.state.active); toast(nl ? `Rest complete. Next: ${nl.name}${nl.which ? " · " + nl.which : ""}` : "Rest complete. That was the last set. Finish the workout when you’re ready."); }
 function syncRest() {
   const el = $("#rest"); const a = S.state.active;
   if (!a || !a.restEndsAt) { el.hidden = true; return; }
   const left = (Date.parse(a.restEndsAt) - Date.now()) / 1000, over = left <= 0;
-  if (over && !beeped) { beeped = true; beep(); restUpAlert(); watchUpdate(true); }
+  if (over && !beeped) { beeped = true; beep(); restUpAlert(); watchUpdate(true); restDoneToast(); }
   const msg = over ? "Rest is up. Next set." : a.restFailed ? "Below your rep range. Take a longer rest." : "Rest, then go again.";
   el.hidden = false;
   el.innerHTML = `<div class="rest-card${over ? " over" : ""}" role="timer"><span class="t num">${over ? "+" + mmss(-left) : mmss(left)}</span><span class="msg">${msg}</span><button data-act="rest-sub" aria-label="15 seconds less">−15s</button><button data-act="rest-add" aria-label="30 seconds more">+30s</button><button data-act="rest-skip">Dismiss</button></div>`;
@@ -981,23 +983,25 @@ function routinePreview(r) {
 }
 
 /* ================= Train tab ================= */
+// QA-024: sets × reps @ weight everywhere, so the reps box comes before the weight (or band) box.
+const repsFirst = (fields) => (fields.includes("r") ? ["r", ...fields.filter((f) => f !== "r")] : fields);
 function setRowHTML(ei, si, it, e, x, prev, workIdx, fields, lab) {
   const tyLabel = lab ? lab + (x.t === "n" ? "" : SET_LABEL[x.t]) : x.t === "n" ? workIdx : SET_LABEL[x.t];
   const cols = fields ? fields.length : e.track === "time" ? 1 : 2;
-  const miss = x.done && e.track === "wr" && x.t !== "w" && x.r < e.repsMin;
+  const miss = x.done && !it.rx && e.track === "wr" && x.t !== "w" && x.r < e.repsMin; // QA-009: only your own routines (their rep range drives progression); never in a coach program
   // In supersets/circuits each row can record different things, so every box gets its own small label.
   const cap = { b: "band", w: isBand(e.kind) ? "band" : isBW(e.kind) ? "+" + S.state.units : S.state.units, r: "reps", s: "time", d: distUnit(e), h: "in" };
   const inp = (f, val, attrs) => { const el = `<input data-f="${f}" data-e="${ei}" data-s="${si}" value="${esc(val)}" ${attrs}>`; return lab ? `<label class="cellcap"><span class="cap">${cap[f]}</span>${el}</label>` : el; };
   let cells = "";
   // QA-010: a button opening the band picker (several bands, repeats, or a band typed in).
   const bandSel = () => { const el = `<button type="button" class="bandsel${x.band ? "" : " empty"}" data-act="band-pick" data-e="${ei}" data-s="${si}" aria-label="Band colour: ${esc(x.band || "not chosen")}">${esc(x.band ? PP.bandText(x.band) : "Band…")}</button>`; return lab ? `<div class="cellcap"><span class="cap">band</span>${el}</div>` : el; };
-  if (fields) cells = fields.map((f) => (f === "w" && isBand(e.kind)) || f === "b" ? bandSel() : f === "w" ? (isBW(e.kind) ? inp("w", x.w > 0 ? fmt(x.w) : "", `inputmode="decimal" placeholder="+0" aria-label="Added weight"`) : inp("w", x.w ? fmt(x.w) : "", `inputmode="decimal" placeholder="${x.top ? x.top + "%" : S.state.units}" aria-label="Weight"`))
+  if (fields) cells = repsFirst(fields).map((f) => (f === "w" && isBand(e.kind)) || f === "b" ? bandSel() : f === "w" ? (isBW(e.kind) ? inp("w", x.w > 0 ? fmt(x.w) : "", `inputmode="decimal" placeholder="+0" aria-label="Added weight"`) : inp("w", x.w ? fmt(x.w) : "", `inputmode="decimal" placeholder="${x.top ? x.top + "%" : S.state.units}" aria-label="Weight"`))
       : f === "r" ? inp("r", x.r ?? "", `inputmode="numeric" placeholder="${x.rr ? x.rr : x.t === "f" ? "max" : "reps"}" aria-label="Reps${x.rr ? ", target " + x.rr : ""}"`)
       : f === "s" ? inp("s", x.s ? mmss(x.s) : "", `inputmode="numeric" placeholder="sec" aria-label="Time: seconds (e.g. 30) or m:ss"`)
       : f === "d" ? inp("d", x.d ? fmt(x.d) : "", `inputmode="decimal" placeholder="dist" aria-label="Distance"`)
       : inp("h", x.h ? fmt(x.h) : "", `inputmode="decimal" placeholder="in" aria-label="Height in inches"`)).join("");
-  else if (e.track === "wr" && isBand(e.kind)) cells = bandSel() + inp("r", x.r ?? "", `inputmode="numeric" placeholder="${x.rr || "reps"}" aria-label="Reps"`);
-  else if (e.track === "wr") cells = (isBW(e.kind) ? inp("w", x.w > 0 ? fmt(x.w) : "", `inputmode="decimal" placeholder="+0" aria-label="Added weight"`) : inp("w", fmt(x.w), `inputmode="decimal" aria-label="Weight"`)) + inp("r", x.r ?? "", `inputmode="numeric" aria-label="Reps"`);
+  else if (e.track === "wr" && isBand(e.kind)) cells = inp("r", x.r ?? "", `inputmode="numeric" placeholder="${x.rr || "reps"}" aria-label="Reps"`) + bandSel();
+  else if (e.track === "wr") cells = inp("r", x.r ?? "", `inputmode="numeric" aria-label="Reps"`) + (isBW(e.kind) ? inp("w", x.w > 0 ? fmt(x.w) : "", `inputmode="decimal" placeholder="+0" aria-label="Added weight"`) : inp("w", fmt(x.w), `inputmode="decimal" aria-label="Weight"`));
   else if (e.track === "time") cells = inp("s", mmss(x.s), `inputmode="numeric" aria-label="Time, minutes:seconds"`);
   else if (e.track === "dt") cells = inp("d", fmt(x.d), `inputmode="decimal" aria-label="Distance in ${distUnit(e)}"`) + inp("s", mmss(x.s), `inputmode="numeric" aria-label="Time"`);
   else if (e.track === "wd") cells = inp("w", fmt(x.w), `inputmode="decimal" aria-label="Weight"`) + inp("d", fmt(x.d), `inputmode="decimal" aria-label="Distance in ${distUnit(e)}"`);
@@ -1074,7 +1078,7 @@ function renderWorkout() {
 function prevFor(it) { const prev = lastSession(it.ex); return { work: prev ? prev.sets.filter((x) => x.t !== "w") : [], warm: prev ? prev.sets.filter((x) => x.t === "w") : [] }; }
 function heads(it, e) {
   const du = it.rx && it.rx.groups && it.rx.groups[0] && it.rx.groups[0].distUnit;
-  return it.fields ? it.fields.map((f) => ({ b: "Band", w: isBand(e.kind) ? "Band" : isBW(e.kind) ? "+" + S.state.units : S.state.units, r: "Reps", s: "Time", d: du || distUnit(e), h: "Height" }[f])) : e.track === "wr" ? [isBand(e.kind) ? "Band" : isBW(e.kind) ? "+" + S.state.units : S.state.units, "Reps"] : e.track === "time" ? ["Time"] : e.track === "dt" ? [distUnit(e), "Time"] : [S.state.units, distUnit(e)];
+  return it.fields ? repsFirst(it.fields).map((f) => ({ b: "Band", w: isBand(e.kind) ? "Band" : isBW(e.kind) ? "+" + S.state.units : S.state.units, r: "Reps", s: "Time", d: du || distUnit(e), h: "Height" }[f])) : e.track === "wr" ? ["Reps", isBand(e.kind) ? "Band" : isBW(e.kind) ? "+" + S.state.units : S.state.units] : e.track === "time" ? ["Time"] : e.track === "dt" ? [distUnit(e), "Time"] : [S.state.units, distUnit(e)];
 }
 function barPicker(it, e, topW) {
   if (e.kind !== "barbell" || !(it.fields ? it.fields.includes("w") : e.track === "wr")) return "";
@@ -1083,7 +1087,7 @@ function barPicker(it, e, topW) {
 }
 function exHeadHTML(it, ei, e, lab) {
   const pin = S.state.exNotes[it.ex];
-  return `<div class="kind">${lab ? `<span class="glabel">${esc(lab)}</span> ` : ""}${esc(e.muscle)} · ${esc(e.kind)}</div><button class="ex-name-btn" data-act="info" data-id="${esc(it.ex)}" aria-label="How to do ${esc(e.name)}, history and notes"><span class="ex-name">${esc(e.name)}</span></button><button class="res-btn" data-act="info" data-id="${esc(it.ex)}" aria-label="${esc(e.name)}: how-to video, your history and notes">▶ How-to · History · Notes</button>
+  return `<div class="kind">${lab ? `<span class="glabel">${esc(lab)}</span> ` : ""}${esc(e.muscle)} · ${esc(e.kind)}</div><button class="ex-name-btn" data-act="info" data-id="${esc(it.ex)}" aria-label="How to do ${esc(e.name)}, history and notes"><span class="ex-name">${esc(e.name)}</span></button><button class="res-btn" data-act="info" data-id="${esc(it.ex)}" aria-label="${esc(e.name)}: how-to video, your history and notes"><span class="res-play" aria-hidden="true">▶</span> How-to · History · Notes</button>
     ${it.rx ? `<div class="ex-scheme rx-line">Coach: ${PP.richText(rxText(it.rx, !!lab))}</div>${it.rx.note ? `<div class="rx-note">${PP.richText(it.rx.note)}</div>` : ""}` : `<div class="ex-scheme">${esc(schemeLabel(e))}${e.track === "wr" ? " reps" : ""}${e.fails ? ` · <span style="color:var(--warn)">${e.fails} prior miss${e.fails > 1 ? "es" : ""}</span>` : ""}</div>`}
     ${pin ? `<button class="pin" data-act="info" data-id="${esc(it.ex)}" data-tab="notes"><b>My note:</b> ${esc(pin)}</button>` : ""}`;
 }

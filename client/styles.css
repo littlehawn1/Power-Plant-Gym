@@ -281,7 +281,7 @@ main a:not(.btn) { color: var(--ink); text-decoration-color: var(--accent); text
 .setrow input { width: 100%; min-width: 0; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); text-align: center; font-family: var(--display); font-weight: 700; font-size: 19px; padding: 0 4px; }
 .setrow .ck { height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: 18px; color: var(--muted); }
 .setrow.done .ck { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.setrow.miss .ck { background: var(--surface); border: 2px solid var(--warn); color: var(--warn); }
+.setrow.miss [data-f="r"] { border-color: var(--warn); border-width: 2px; } /* QA-009: a done set is always orange; falling short of your own routine's range marks the reps box instead */
 .ex-note { width: 100%; border: 1px solid var(--line); background: var(--sunken); border-radius: 9px; padding: 8px 10px; resize: vertical; min-height: 38px; }
 .prline { font-size: 13px; color: var(--muted); }
 .pr { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--accent-ink); background: var(--accent); padding: 2px 8px; border-radius: 999px; }
@@ -419,3 +419,8 @@ body { font-family: var(--body); font-variant-numeric: tabular-nums; }
 .watch-chip.on { background: var(--accent-soft); border-color: var(--accent); }
 .chkrow { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; }
 .chkrow input { width: 22px; height: 22px; margin-top: 2px; flex: none; accent-color: var(--accent); }
+
+/* QA-020: light label on the orange-outlined button; the outline and ▶ stay orange */
+.res-btn { color: var(--ink); }
+.res-btn .res-play { color: var(--accent, #f07521); }
+.res-btn:active .res-play { color: inherit; }

@@ -320,7 +320,7 @@ function renderClients() {
   const rows = shown.map((c) => {
     const ps = programsOf(c.id), cur = ps[ps.length - 1], last = logsOf(c.id)[0], pend = Object.values(c.maxes || {}).some((m) => m.pending), lf = last ? logFlags(last) : null;
     const coach = db.coaches.find((x) => x.id === c.coachId);
-    return `<a class="panel ccard${c.archived ? " archived" : ""}" href="#client-${c.id}"><b>${esc(c.name)}</b>${c.archived ? ` <span class="pill">Archived</span>` : ""}
+    return `<a class="panel ccard${c.archived ? " archived" : ""}" href="#client-${c.id}" data-n="${esc(c.name.toLowerCase())}" data-coach="${esc(c.coachId || "none")}"><b>${esc(c.name)}</b>${c.archived ? ` <span class="pill">Archived</span>` : ""}
       <span class="sub">${coach ? "Coach: " + esc(coach.name) : ""}${c.remote ? " · Remote" : " · In person"}</span>
       <span>${cur ? `${esc(cur.name)} · <span class="sub">${esc(programWeekNow(cur) || "")}</span>` : `<span class="sub">No program yet</span>`}</span>
       <span class="sub">${last ? `Last workout ${dateLabel(last.date)}: ${esc(last.name)}` : "No workouts logged yet"}</span>
@@ -339,8 +339,12 @@ function renderClients() {
         <label class="f">Coach<select class="in" id="nc-coach">${db.coaches.map((c) => `<option value="${c.id}" ${c.id === db.me ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
         <label class="f">Training<select class="in" id="nc-remote"><option value="0">In person</option><option value="1">Remote</option></select></label></div>
         <div class="row"><button class="btn primary">Add client</button><button type="button" class="btn ghost" data-act="cancel">Cancel</button></div></form>` : ""}
+    ${shown.length ? `<div class="row filters"><input class="in grow" type="search" id="c-q" placeholder="Search clients by name" value="${esc(UI.cQ || "")}" autocomplete="off" aria-label="Search clients">
+      <select class="in" id="cf-coach" aria-label="Assigned coach"><option value="">All coaches</option>${db.coaches.map((x) => `<option value="${x.id}" ${UI.cCoach === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}<option value="none" ${UI.cCoach === "none" ? "selected" : ""}>No coach assigned</option></select></div>` : ""}
     <div class="clients">${rows || `<div class="empty">No clients yet.</div>`}</div>
+    <div class="empty" id="c-none" hidden>No clients match. Try another name or choose All coaches.</div>
     ${db.sample ? `<p class="sub">These are sample clients so you can try the dashboard. They’re saved only in this browser. <button class="btn small ghost" data-act="reset-sample">Start over with fresh sample data</button></p>` : ""}`;
+  filterClients();
 }
 
 function setsText(e, units) { // weights logged in kg (the client's choice) are labelled kg
@@ -424,24 +428,34 @@ function scheduledFor(cid) {
   }
   return out;
 }
+// QA-023: a condensed calendar (workout and exercise names only, no sets/reps/weights). Display only; remembered on this computer.
+const calCondensed = () => { try { return localStorage.getItem("ppc.calView") === "condensed"; } catch { return false; } };
 function calendarHTML(c) {
   const today = todayISO(), ym = UI.calMonth || today.slice(0, 7), [Y, M] = ym.split("-").map(Number);
   const first = new Date(Y, M - 1, 1), start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
   const logs = logsOf(c.id), sched = scheduledFor(c.id), notes = db.dayNotes[c.id] || {};
-  const used = new Set(), cells = [];
+  // QA-022: each logged workout is matched once to the scheduled workout it came from, and shown only on the day it was actually done.
+  const matchOf = new Map(), slotOf = new Map(), claimed = new Set(), cells = [];
+  for (const s of sched) {
+    const l = logs.find((x) => !claimed.has(x.id) && x.prog && x.prog.id === s.p.id && x.prog.w === s.w && (x.prog.did ? x.prog.did === s.day.id : x.prog.d === s.d));
+    if (l) { claimed.add(l.id); matchOf.set(s, l); slotOf.set(l.id, s); }
+  }
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   for (let i = 0; i < 42; i++) {
     const d = new Date(start); d.setDate(start.getDate() + i); const k = iso(d), inMonth = d.getMonth() === M - 1;
     if (i >= 35 && !inMonth) break;
     const items = [];
     for (const s of sched.filter((x) => x.date === k)) {
-      const l = logs.find((x) => x.prog && x.prog.id === s.p.id && x.prog.w === s.w && (x.prog.did ? x.prog.did === s.day.id : x.prog.d === s.d));
-      if (l) used.add(l.id);
+      const l = matchOf.get(s);
+      if (l && l.date.slice(0, 10) !== k) continue; // done on another day: it shows there
       items.push({ title: `${s.day.name}`, note: s.day.note, status: l ? "done" : k < today ? "missed" : "up", log: l, rx: s.day.items, drag: l ? "" : `${s.p.id}|${s.w}|${s.day.id}`, moved: s.day.moved });
     }
-    for (const l of logs.filter((x) => !used.has(x.id) && x.date.slice(0, 10) === k)) { used.add(l.id); items.push({ title: l.name, status: "done extra", log: l }); } // logged, but not the workout scheduled that day
+    for (const l of logs.filter((x) => x.date.slice(0, 10) === k)) {
+      const s = slotOf.get(l.id); if (s && s.date === k) continue; // already shown as that day's workout
+      items.push(s ? { title: s.day.name, note: s.day.note, status: "done", log: l, rx: s.day.items, planned: s.date } : { title: l.name, status: "done extra", log: l }); // done early/late, or not from a program
+    }
     cells.push(`<div class="cday${inMonth ? "" : " out"}${k === today ? " today" : ""}" data-date="${k}"><div class="cd-hd"><span>${d.getDate()}</span><button class="flagbtn${notes[k] ? " on" : ""}" data-act="daynote" data-c="${c.id}" data-d="${k}" title="${notes[k] ? esc(notes[k]) : "Add a private note (only coaches see it)"}" aria-label="Private note for ${k}">⚑</button></div>
-      ${items.map((it) => `<div class="cw ${it.status}${it.drag ? " drag" : ""}"${it.drag ? ` draggable="true" data-drag="${it.drag}" data-act="wk-open" data-c="${c.id}" tabindex="0" role="button" title="Click to see and change this workout. Drag to move it."` : it.log ? ` data-act="log-open" data-l="${esc(it.log.id)}" tabindex="0" role="button" title="See what was logged"` : ""}><b>${esc(it.title)}${it.moved ? ` <span class="moved" title="Moved from its usual day">↷</span>` : ""}</b>${it.drag ? `<button class="cw-x" data-act="wk-off" data-drag="${it.drag}" title="Remove from calendar" aria-label="Remove ${esc(it.title)} from the calendar">×</button>` : ""}${it.note ? `<div class="cwn">${esc(it.note)}</div>` : ""}
+      ${items.map((it) => `<div class="cw ${it.status}${it.drag ? " drag" : ""}"${it.drag ? ` draggable="true" data-drag="${it.drag}" data-act="wk-open" data-c="${c.id}" tabindex="0" role="button" title="Click to see and change this workout. Drag to move it."` : it.log ? ` data-act="log-open" data-l="${esc(it.log.id)}" tabindex="0" role="button" title="See what was logged"` : ""}><b>${esc(it.title)}${it.moved ? ` <span class="moved" title="Moved from its usual day">↷</span>` : ""}</b>${it.planned ? `<div class="cwn">Done here · planned ${esc(dateLabel(it.planned + "T12:00:00").replace(/,.*$/, ""))} ${Number(it.planned.slice(8))}</div>` : ""}${it.drag ? `<button class="cw-x" data-act="wk-off" data-drag="${it.drag}" title="Remove from calendar" aria-label="Remove ${esc(it.title)} from the calendar">×</button>` : ""}${it.note ? `<div class="cwn">${esc(it.note)}</div>` : ""}
         ${it.log ? (it.log.exercises || []).map((e) => e.question ? `<div class="cx"><span class="ck y">?</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub">“${esc((e.answer || "").slice(0, 60))}${(e.answer || "").length > 60 ? "…" : ""}”</span></span></div>` : `<div class="cx"><span class="ck ${(e.sets || []).length ? "y" : "n"}">${(e.sets || []).length ? "✓" : "✗"}</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub num">${esc(setsText(e, it.log.units) || "–")}</span></span></div>`).join("")
           : (it.rx || []).map((x) => `<div class="cx"><span class="ck">${it.status === "missed" ? "✗" : "·"}</span><span>${esc(exMeta(x.ex).name)}</span></div>`).join("")}</div>`).join("")}
     </div>`);
@@ -449,7 +463,8 @@ function calendarHTML(c) {
   const label = first.toLocaleDateString(undefined, { month: "long", year: "numeric" });
   return `<section class="panel"><div class="row"><button class="btn small" data-act="cal-move" data-d="-1" aria-label="Previous month">‹</button><h2 class="grow" style="text-align:center">${label}</h2><button class="btn small" data-act="cal-move" data-d="1" aria-label="Next month">›</button><button class="btn small ghost" data-act="cal-today">Today</button></div>
     <div class="cal-key sub"><span class="cw done">Completed</span><span class="cw missed">Missed</span><span class="cw up">Upcoming</span><span>⚑ private coach note</span><span>Drag a workout to move it · × removes it</span></div>
-    <div class="cal">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<div class="cdow">${x}</div>`).join("")}${cells.join("")}</div></section>`;
+    <div class="row cal-view"><span class="sub">View</span><div class="seg" role="group" aria-label="Calendar view"><button class="btn small${calCondensed() ? "" : " on"}" data-act="cal-view" data-v="full" aria-pressed="${!calCondensed()}">Full</button><button class="btn small${calCondensed() ? " on" : ""}" data-act="cal-view" data-v="condensed" aria-pressed="${calCondensed()}">Condensed</button></div></div>
+    <div class="cal${calCondensed() ? " condensed" : ""}">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<div class="cdow">${x}</div>`).join("")}${cells.join("")}</div></section>`;
 }
 
 function renderClient(cid) {
@@ -688,11 +703,25 @@ function renderTemplates() {
   setNav("templates");
   const t = db.programs.filter((p) => p.template);
   $("#view").innerHTML = `<div class="row"><div class="grow"><div class="eyebrow">Reusable programs you can copy to any client</div><h1>Saved programs</h1></div><label class="btn" style="cursor:pointer">Import programs file<input type="file" id="tplfile" accept=".json,application/json" hidden></label><button class="btn primary" data-act="tpl-new">+ New saved program</button></div>
-    <div class="plist">${t.map((p) => `<div class="pitem panel" style="flex-direction:column;align-items:stretch"><div class="row"><div class="grow"><b>${esc(p.name)}</b><div class="sub">${p.weeks} weeks · ${p.days.length} day${p.days.length === 1 ? "" : "s"}/week</div></div>
+    <div class="row filters"><input class="in grow" type="search" id="tpl-q" placeholder="Search saved programs" value="${esc(UI.tplQ || "")}" autocomplete="off" aria-label="Search saved programs"><span class="sub" id="tpl-count"></span></div>
+    <div class="plist">${t.map((p) => `<div class="pitem panel" data-n="${esc(p.name.toLowerCase())}" style="flex-direction:column;align-items:stretch"><div class="row"><div class="grow"><b>${esc(p.name)}</b><div class="sub">${p.weeks} weeks · ${p.days.length} day${p.days.length === 1 ? "" : "s"}/week</div></div>
         <a class="btn small" href="#program-${p.id}" style="text-decoration:none">Edit</a><button class="btn small primary" data-act="sched-open" data-src="${p.id}">Add workouts to a client…</button><button class="btn small" data-act="prog-dup" data-id="${p.id}">Copy whole program…</button></div>
-        ${UI.confirm === "dup:" + p.id ? `<div class="panel" style="background:var(--sunken)"><b>Copy all of “${esc(p.name)}” to:</b><select class="in" id="dup-to">${db.clients.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select><div class="row"><button class="btn small primary" data-act="dup-yes" data-id="${p.id}">Make a copy</button><button class="btn small ghost" data-act="cancel">Cancel</button></div><div class="sub">This copies every week and day. To give a client just some workouts, use “Add workouts to a client…”.</div></div>` : ""}</div>`).join("") || `<div class="empty">No saved programs yet.</div>`}</div>`;
+        ${UI.confirm === "dup:" + p.id ? `<div class="panel" style="background:var(--sunken)"><b>Copy all of “${esc(p.name)}” to:</b><select class="in" id="dup-to">${db.clients.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select><div class="row"><button class="btn small primary" data-act="dup-yes" data-id="${p.id}">Make a copy</button><button class="btn small ghost" data-act="cancel">Cancel</button></div><div class="sub">This copies every week and day. To give a client just some workouts, use “Add workouts to a client…”.</div></div>` : ""}</div>`).join("") || `<div class="empty">No saved programs yet.</div>`}</div><div class="empty" id="tpl-none" hidden>No saved programs match “<span></span>”.</div>`;
+  filterTemplates();
 }
 
+// QA-025 / QA-030: filter lists as you type (case-insensitive, any part of the name); the list itself isn't redrawn, so typing keeps focus.
+function filterTemplates() {
+  const q = (UI.tplQ || "").trim().toLowerCase(); let n = 0;
+  document.querySelectorAll(".plist .pitem[data-n]").forEach((el) => { const show = !q || el.dataset.n.includes(q); el.hidden = !show; if (show) n++; });
+  const none = $("#tpl-none"); if (none) { none.hidden = n > 0 || !q; none.querySelector("span").textContent = UI.tplQ || ""; }
+  const ct = $("#tpl-count"); if (ct) ct.textContent = q ? `${n} found` : "";
+}
+function filterClients() {
+  const q = (UI.cQ || "").trim().toLowerCase(), co = UI.cCoach || ""; let n = 0;
+  document.querySelectorAll(".clients .ccard[data-n]").forEach((el) => { const show = (!q || el.dataset.n.includes(q)) && (!co || el.dataset.coach === co); el.hidden = !show; if (show) n++; });
+  const none = $("#c-none"); if (none) none.hidden = n > 0 || (!q && !co);
+}
 function newProgram(cid) {
   const start = new Date(); start.setDate(start.getDate() + ((8 - start.getDay()) % 7 || 7)); // next Monday
   const sd = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}`;
@@ -1082,6 +1111,11 @@ function schedApply() {
   toast(`Added ${plan.length} workout${plan.length === 1 ? "" : "s"} to ${client(S.cid).name}’s calendar.`);
 }
 
+document.addEventListener("input", (ev) => {
+  if (ev.target.id === "tpl-q") { UI.tplQ = ev.target.value; filterTemplates(); }
+  else if (ev.target.id === "c-q") { UI.cQ = ev.target.value; filterClients(); }
+});
+document.addEventListener("change", (ev) => { if (ev.target.id === "cf-coach") { UI.cCoach = ev.target.value; filterClients(); } });
 document.addEventListener("toggle", (ev) => { const hk = ev.target && ev.target.dataset && ev.target.dataset.hk; if (hk) { if (ev.target.open) histOpen.add(hk); else histOpen.delete(hk); } }, true);
 document.addEventListener("toggle", (ev) => { if (ev.target && ev.target.id === "sess-more") UI.sessAll = ev.target.open; }, true); // keep "other exercises" open or shut between workouts
 // Drag and drop on the client calendar.
@@ -1097,6 +1131,7 @@ document.addEventListener("click", (ev) => {
   if (a === "modal-bg" && ev.target !== t) return;
   const p = cur() ? prog(cur()) : null, day = p ? p.days[UI.day] : null;
   switch (a) {
+    case "cal-view": try { localStorage.setItem("ppc.calView", t.dataset.v); } catch {} route(); break;
     case "client-new": UI.confirm = "client-new"; route(); setTimeout(() => $("#nc-name")?.focus(), 0); break;
     case "open-conv": UI.clientTab = "messages"; if (location.hash === "#client-" + t.dataset.c) route(); break;
     case "cm-send": sendCoachMessage(t.dataset.c); break;

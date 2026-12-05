@@ -256,3 +256,12 @@ body { font-variant-numeric: tabular-nums; }
 .an-row.old { opacity: .65; }
 .an-body { white-space: pre-wrap; }
 .an-form { display: grid; gap: 10px; border: 1px solid var(--accent); border-radius: 12px; padding: 12px; margin-top: 10px; }
+.filters { margin: 4px 0 12px; gap: 8px; } .filters select.in { max-width: 240px; }
+.ccard[hidden], .pitem[hidden] { display: none !important; }
+/* QA-023 condensed calendar */
+.cal-view { gap: 8px; margin: 6px 0 8px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg .btn { border: 0; border-radius: 0; }
+.seg .btn.on { background: var(--accent); color: var(--accent-ink); }
+.cal.condensed .cx .sub, .cal.condensed .cx br, .cal.condensed .cwn { display: none; }
+.cal.condensed .cx { font-size: 12px; line-height: 1.25; }
