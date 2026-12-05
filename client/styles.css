@@ -449,3 +449,11 @@ body { font-family: var(--body); font-variant-numeric: tabular-nums; }
 .v-btn { background: rgba(255,255,255,.22); border: 2px solid #1d1e20; color: #1d1e20; font-weight: 700; }
 .v-go { margin-top: auto; width: min(420px, 100%); padding: 18px; border-radius: 16px; background: #1d1e20; color: #f07521; border: 2px solid #f07521; font-family: var(--display); font-weight: 800; font-size: 34px; letter-spacing: .04em; }
 .confetti { z-index: 80 !important; }
+/* QA-028 comments on a workout */
+.wthread { display: grid; gap: 8px; margin-top: 10px; }
+.wthread h3 { margin: 0; }
+.wc { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; padding: 8px 10px; }
+.wc.mine { border-left-color: var(--muted); }
+.wc-hd { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.wc-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+.wc-new textarea { width: 100%; font: inherit; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 8px 10px; }

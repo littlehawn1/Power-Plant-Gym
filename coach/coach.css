@@ -286,3 +286,11 @@ body { font-variant-numeric: tabular-nums; }
 .pv-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; flex-wrap: wrap; }
 .pv-row .in { width: auto; }
 .cw[data-act="cal-sel"] .cw-x { display: none; } .cw[data-act="cal-sel"] { cursor: pointer; }
+/* QA-028 comments on a workout */
+.wthread { display: grid; gap: 6px; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.wc { border-left: 3px solid var(--accent); padding: 4px 8px; background: var(--sunken); border-radius: 6px; }
+.wc.client { border-left-color: var(--muted); }
+.wc-hd { display: flex; gap: 8px; align-items: baseline; }
+.wc-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wc-btn { justify-self: start; }
+.wc-new { display: grid; gap: 6px; }

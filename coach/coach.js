@@ -207,6 +207,7 @@ async function markRead(cid) {
 }
 function msgTag(m) {
   const l = m.workout_id && db.logs.find((x) => x.id === m.workout_id);
+  if (isComment(m)) return l ? `On the workout · ${esc(dateLabel(l.date))} ${esc(l.name || "")}` : "On a workout";
   return m.ex || l ? `Form check${m.ex ? " · " + esc(exMeta(m.ex).name) : ""}${l ? " · " + esc(dateLabel(l.date)) + " " + esc(l.name || "") : ""}` : "";
 }
 function convListHTML(cid) {
@@ -385,6 +386,27 @@ function logCardHTML(l, showClient) {
     return `<article class="panel wcard"><div class="hd"><b>${esc((l && l.name) || "Workout")}</b><span class="sub">${l && l.date ? dateLabel(l.date) : ""}</span></div><div class="sub">This workout couldn’t be shown in full.</div></article>`;
   }
 }
+// QA-028: comments on one finished workout. They're messages tied to that workout, so the client sees them on the
+// workout and in their Coach chat (with the unread badge), and can reply there.
+const isComment = (m) => m.workout_id && !m.video_path && !m.ex;
+function workoutThreadHTML(l) {
+  if (!db.cloud) return "";
+  const list = MS.list.filter((m) => m.workout_id === l.id && isComment(m)).sort((a, b) => (a.created_at < b.created_at ? -1 : 1)), c = client(l.clientId);
+  const who = (m) => (m.sender_id === l.clientId ? (c ? c.name : "Client") : ((db.coaches.find((x) => x.id === m.sender_id) || {}).name || "Coach"));
+  const open = UI.cmtOpen === l.id;
+  return `<div class="wthread">${list.map((m) => `<div class="wc${m.sender_id === l.clientId ? " client" : ""}"><div class="wc-hd"><b>${esc(who(m))}</b><span class="sub">${esc(new Date(m.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</span></div><div class="wc-body">${esc(m.body)}</div></div>`).join("")}
+    ${open ? `<div class="wc-new"><textarea class="in" id="wc-${esc(l.id)}" rows="3" placeholder="Say something about this workout. ${esc(c ? c.name : "They")} will see it on the workout and in their messages.">${esc((MS.drafts["w:" + l.id]) || "")}</textarea><div class="row"><span class="grow sub" id="wc-err-${esc(l.id)}"></span><button class="btn small ghost" data-act="wc-cancel">Cancel</button><button class="btn small primary" data-act="wc-send" data-l="${esc(l.id)}">Post comment</button></div></div>`
+      : `<button class="btn small ghost wc-btn" data-act="wc-open" data-l="${esc(l.id)}">💬 ${list.length ? "Reply" : "Comment on this workout"}</button>`}</div>`;
+}
+async function sendWorkoutComment(lid) {
+  const l = db.logs.find((x) => x.id === lid), ta = $("#wc-" + CSS.escape(lid)), body = ((ta && ta.value) || "").trim(), err = $("#wc-err-" + CSS.escape(lid));
+  if (!l || !body || MS.sending) { if (err && !body) err.textContent = "Write a comment first."; return; }
+  MS.sending = true; const btn = document.querySelector(`[data-act="wc-send"][data-l="${CSS.escape(lid)}"]`); if (btn) { btn.disabled = true; btn.textContent = "Posting…"; }
+  const { error } = await Cloud.client().from("messages").insert({ client_id: l.clientId, sender_id: meUser.id, body, workout_id: l.id });
+  MS.sending = false;
+  if (error) { if (btn) { btn.disabled = false; btn.textContent = "Post comment"; } if (err) err.textContent = "Couldn’t post: " + Cloud.friendly(error); return; }
+  delete MS.drafts["w:" + lid]; UI.cmtOpen = null; await loadMessages(); route(); toast("Comment posted. " + ((client(l.clientId) || {}).name || "The client") + " will see it on that workout.");
+}
 function logCardInner(l, showClient) {
   const f = logFlags(l), c = client(l.clientId);
   return `<article class="panel wcard${f.pain.length ? " has-pain" : ""}"><div class="hd"><b>${showClient && c ? `<a href="#client-${c.id}">${esc(c.name)}</a> · ` : ""}${esc(l.name)}</b><span class="sub">${dateLabel(l.date)}${l.recordedBy ? ` · recorded by ${esc(l.recordedBy)}` : ""}${l.minutes ? ` · ${l.minutes} min` : ""}${l.volume ? ` · ${l.volume.toLocaleString()} lb lifted` : ""}</span></div>
@@ -392,6 +414,7 @@ function logCardInner(l, showClient) {
     ${l.note ? `<div class="cnote">“${esc(l.note)}”</div>` : ""}
     ${(() => { const fc = MS.list.filter((m) => m.workout_id === l.id && m.video_path); return fc.length ? `<a class="fcl" href="#client-${l.clientId}" data-act="open-conv" data-c="${l.clientId}">🎥 ${fc.length === 1 ? "Form-check video" : fc.length + " form-check videos"}${fc[0].ex ? ` · ${esc(exMeta(fc[0].ex).name)}` : ""}: open in messages</a>` : ""; })()}
     ${(l.exercises || []).map((e) => e.question ? `<div class="wex q"><span><b>${esc(exMeta(e.ex).name || e.name)}</b></span><span class="cnote">“${esc(e.answer || "")}”</span></div>` : `<div class="wex"><span><b>${esc(exMeta(e.ex).name)}</b>${showClient ? "" : `<br><span class="rx">${esc(rxStr(e))}</span>`}</span><span class="num">${esc(setsText(e, l.units))}${e.note ? `<div class="cnote" style="margin-top:6px">“${esc(e.note)}”</div>` : ""}</span></div>`).join("")}
+    ${workoutThreadHTML(l)}
   </article>`;
 }
 const logsOf = (cid) => db.logs.filter((l) => l.clientId === cid).sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -1225,6 +1248,7 @@ document.addEventListener("input", (ev) => {
   if (ev.target.id === "mv-start" && UI.move && /^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)) { UI.move.start = ev.target.value; const el = $("#mvm"); if (el) keepScroll(() => { el.innerHTML = moveHTML(); }); return; }
 });
 document.addEventListener("input", (ev) => {
+  if (ev.target.id && ev.target.id.startsWith("wc-") && UI.cmtOpen) MS.drafts["w:" + UI.cmtOpen] = ev.target.value;
   if (ev.target.id === "tpl-q") { UI.tplQ = ev.target.value; filterTemplates(); }
   else if (ev.target.id === "c-q") { UI.cQ = ev.target.value; filterClients(); }
 });
@@ -1245,6 +1269,9 @@ document.addEventListener("click", (ev) => {
   const p = cur() ? prog(cur()) : null, day = p ? p.days[UI.day] : null;
   switch (a) {
     case "cal-view": try { localStorage.setItem("ppc.calView", t.dataset.v); } catch {} route(); break;
+    case "wc-open": UI.cmtOpen = t.dataset.l; keepScroll(() => route()); setTimeout(() => { const ta = document.getElementById("wc-" + t.dataset.l); if (ta) ta.focus(); }, 0); break;
+    case "wc-cancel": UI.cmtOpen = null; keepScroll(() => route()); break;
+    case "wc-send": sendWorkoutComment(t.dataset.l); break;
     case "client-new": UI.confirm = "client-new"; route(); setTimeout(() => $("#nc-name")?.focus(), 0); break;
     case "open-conv": UI.clientTab = "messages"; if (location.hash === "#client-" + t.dataset.c) route(); break;
     case "cm-send": sendCoachMessage(t.dataset.c); break;

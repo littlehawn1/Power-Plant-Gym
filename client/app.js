@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.12.0";
+const APP_VERSION = "0.13.0";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -1285,6 +1285,16 @@ function doneBlocksHTML(w, opts = {}) {
       ${opts.fc ? `<button class="btn small ghost fc-btn" data-act="fc" data-ex="${esc(raw.ex)}" data-w="${esc(w.id)}">🎥 Send a form check</button>` : ""}</div>`;
   }).join("");
 }
+// QA-028: comments from coaches on this workout (messages tied to it), and the client's replies.
+const isComment = (m) => m.workout_id && !m.video_path && !m.ex;
+const workoutComments = (wid) => (typeof MSG !== "undefined" ? MSG.list : []).filter((m) => m.workout_id === wid && isComment(m)).sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+function workoutThreadHTML(w) {
+  if (!CL.user || COACH_Q !== null) return "";
+  const list = workoutComments(w.id), uid = CL.user.id;
+  if (!list.length) return "";
+  return `<section class="wthread"><h3>Comments</h3>${list.map((m) => `<div class="wc${m.sender_id === uid ? " mine" : ""}"><div class="wc-hd"><b>${m.sender_id === uid ? "You" : esc(MSG.coaches[m.sender_id] || "Your coach")}</b><span class="sub">${esc(new Date(m.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</span></div><div class="wc-body">${esc(m.body)}</div></div>`).join("")}
+    <div class="wc-new"><textarea id="wc-reply" rows="2" placeholder="Reply to your coach…">${esc(S.ui.wcDraft || "")}</textarea><div class="row end"><button class="btn small primary" data-act="wc-reply" data-w="${esc(w.id)}">Reply</button></div></div></section>`;
+}
 // The total weight moved in working sets (weight × reps), exactly as logged.
 const exactVolume = (w) => (w.exercises || []).reduce((n, ex) => n + (ex.sets || []).filter((x) => x.t !== "w").reduce((m, x) => m + (+x.w || 0) * (+x.r || 0), 0), 0);
 function renderDoneW(w) {
@@ -1297,6 +1307,7 @@ function renderDoneW(w) {
     <div class="dw-list">${exs || `<div class="empty">Nothing was logged.</div>`}</div>
     ${day && day.cooldown ? `<div class="coach-note"><b>Cool-down:</b> ${PP.richText(day.cooldown)}</div>` : ""}
     ${w.note ? `<p class="sub">Workout note: “${esc(w.note)}”</p>` : ""}
+    ${workoutThreadHTML(w)}
     <div class="row end"><button class="btn small ghost" data-act="wedit" data-id="${esc(w.id)}">Edit</button><button class="btn small" data-act="sheet-close">Close</button></div></div></div>`;
 }
 // QA-010 band picker: tap + / − per band (2 × Green), add a band by name, then Done (this set) or apply to the sets after it.
@@ -1461,7 +1472,7 @@ function renderHistory() {
     }).join("");
     const confirming = S.ui.confirm === "del:" + w.id;
     return `<div class="log-item"><div class="hd"><b>${esc(wName(w))}</b><span class="sub">${dateLabel(w.date)}${w.minutes ? ` · ${w.minutes} min` : ""}</span></div>${lines}${w.note ? `<span class="sub">Note: ${esc(w.note)}</span>` : ""}
-      <div class="row end">${confirming ? `<span class="sub grow">Delete this entry? Weights won’t change.</span><button class="btn small ghost" data-act="confirm-no">Keep</button><button class="btn small danger" data-act="del-yes" data-id="${esc(w.id)}">Delete</button>` : `${CL.user ? `<button class="btn small ghost" data-act="fc" data-w="${esc(w.id)}">🎥 Form check</button>` : ""}<button class="btn small" data-act="view-w" data-id="${esc(w.id)}">Details</button><button class="btn small ghost" data-act="wedit" data-id="${esc(w.id)}">Edit</button>${COACH_Q !== null ? "" : `<button class="btn small ghost" data-act="del" data-id="${esc(w.id)}">Delete</button>`}`}${w.recordedBy ? `<span class="sub">Recorded by ${esc(w.recordedBy)}</span>` : ""}</div></div>`;
+      <div class="row end">${confirming ? `<span class="sub grow">Delete this entry? Weights won’t change.</span><button class="btn small ghost" data-act="confirm-no">Keep</button><button class="btn small danger" data-act="del-yes" data-id="${esc(w.id)}">Delete</button>` : `${CL.user ? `<button class="btn small ghost" data-act="fc" data-w="${esc(w.id)}">🎥 Form check</button>` : ""}<button class="btn small" data-act="view-w" data-id="${esc(w.id)}">Details${workoutComments(w.id).length ? ` · 💬 ${workoutComments(w.id).length}` : ""}</button><button class="btn small ghost" data-act="wedit" data-id="${esc(w.id)}">Edit</button>${COACH_Q !== null ? "" : `<button class="btn small ghost" data-act="del" data-id="${esc(w.id)}">Delete</button>`}`}${w.recordedBy ? `<span class="sub">Recorded by ${esc(w.recordedBy)}</span>` : ""}</div></div>`;
   }).join("");
   return `${header(`${S.workouts.length} workout${S.workouts.length === 1 ? "" : "s"} logged`, "Progress")}
     <section class="panel"><h2>Last 7 days</h2>
@@ -1726,6 +1737,13 @@ document.addEventListener("click", async (ev) => {
     case "add-ex": openPicker(b.dataset.target); break;
     case "ann-hide": S.state.annHidden = { ...(S.state.annHidden || {}), [b.dataset.id]: ((S.ann || []).find((a) => a.id === b.dataset.id) || {}).updated_at || 1 }; saveState(); render(); break; // an edited announcement shows again
     case "ann-all": S.ui.annAll = !S.ui.annAll; render(); break;
+    case "wc-reply": {
+      const ta = $("#wc-reply"), body = ((ta && ta.value) || "").trim(), wid = b.dataset.w; if (!body) { ta && ta.focus(); break; }
+      b.disabled = true; b.textContent = "Sending…";
+      const { error } = await Cloud.client().from("messages").insert({ client_id: CL.user.id, sender_id: CL.user.id, body, workout_id: wid });
+      if (error) { b.disabled = false; b.textContent = "Reply"; toast("Couldn’t send: " + Cloud.friendly(error)); break; }
+      S.ui.wcDraft = ""; await loadMessages(); renderSheet(); toast("Reply sent."); break;
+    }
     case "view-w": S.ui.viewW = b.dataset.id; renderSheet(); break;
     case "sheet-bg": case "sheet-close": if (S.ui.viewW) { S.ui.viewW = null; renderSheet(); } else if (S.ui.band) closeBand(); else if (S.ui.info) closeInfo(); else closePicker(); break;
     case "band-pick": openBand(+b.dataset.e, +b.dataset.s); break;
@@ -1785,6 +1803,7 @@ document.addEventListener("click", async (ev) => {
   }
 });
 document.addEventListener("input", (ev) => {
+  if (ev.target.id === "wc-reply") { S.ui.wcDraft = ev.target.value; return; }
   if (ev.target.id === "cpick-q") { const q = ev.target.value.trim().toLowerCase(); document.querySelectorAll(".cpick").forEach((b) => { b.hidden = q && !b.dataset.n.includes(q); }); return; }
   if (ev.target.dataset && ev.target.dataset.ans != null && S.state.active) { const it = S.state.active.items[+ev.target.dataset.ans]; if (it) { it.answer = ev.target.value; saveState(); } return; }
   const t = ev.target;
@@ -2141,7 +2160,7 @@ function conversationHTML() {
   if (!MSG.list.length) return `<div class="pm-empty">No messages yet. Ask your coach anything, or send a short video of a lift for feedback on your form.</div>`;
   return MSG.list.map((m) => {
     const mine = m.sender_id === uid, w = m.workout_id && S.workouts.find((x) => x.id === m.workout_id);
-    const tag = m.ex || w ? `Form check${m.ex ? " · " + esc(getEx(m.ex).name) : ""}${w ? " · " + esc(dateLabel(w.date)) : ""}` : "";
+    const tag = isComment(m) ? `On your workout${w ? ` · <a href="#history" data-act="view-w" data-id="${esc(w.id)}">${esc(dateLabel(w.date))} ${esc(wName(w))}</a>` : ""}` : m.ex || w ? `Form check${m.ex ? " · " + esc(getEx(m.ex).name) : ""}${w ? " · " + esc(dateLabel(w.date)) : ""}` : "";
     return PM.bubble(m, { mine, who: mine ? "You" : MSG.coaches[m.sender_id] || "Your coach", tag });
   }).join("");
 }
