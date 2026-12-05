@@ -265,3 +265,24 @@ body { font-variant-numeric: tabular-nums; }
 .seg .btn.on { background: var(--accent); color: var(--accent-ink); }
 .cal.condensed .cx .sub, .cal.condensed .cx br, .cal.condensed .cwn { display: none; }
 .cal.condensed .cx { font-size: 12px; line-height: 1.25; }
+/* QA-027 copy / paste / move */
+.cp-grid { overflow: auto; max-height: 56vh; border: 1px solid var(--line); border-radius: 10px; }
+.cp-grid table { border-collapse: separate; border-spacing: 6px; }
+.cp-grid th { position: sticky; top: 0; background: var(--surface); text-align: left; font-size: 13px; padding: 4px; white-space: nowrap; z-index: 1; }
+.cp-grid th .sub { display: block; font-weight: 400; }
+.cp-grid tbody th { left: 0; position: sticky; }
+.cp-grid td { vertical-align: top; min-width: 150px; }
+.cp-off { color: var(--muted); text-align: center; }
+.cp-cell { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.cp-cell input { grid-row: span 2; margin-top: 3px; }
+.cp-cell.on { border-color: var(--accent); background: var(--accent-soft); }
+.cp-wk { white-space: nowrap; cursor: pointer; }
+.clipbar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); margin: 6px 0; flex-wrap: wrap; }
+.pastebtn { margin-left: auto; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--accent); background: var(--surface); color: var(--ink); cursor: pointer; }
+.cday .cd-hd { display: flex; align-items: center; gap: 4px; }
+.cw.picked { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal-view .btn.on { background: var(--accent); color: var(--accent-ink); }
+.pv-list { display: grid; gap: 6px; max-height: 50vh; overflow: auto; }
+.pv-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; flex-wrap: wrap; }
+.pv-row .in { width: auto; }
+.cw[data-act="cal-sel"] .cw-x { display: none; } .cw[data-act="cal-sel"] { cursor: pointer; }

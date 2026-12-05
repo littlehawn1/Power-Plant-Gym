@@ -454,8 +454,8 @@ function calendarHTML(c) {
       const s = slotOf.get(l.id); if (s && s.date === k) continue; // already shown as that day's workout
       items.push(s ? { title: s.day.name, note: s.day.note, status: "done", log: l, rx: s.day.items, planned: s.date } : { title: l.name, status: "done extra", log: l }); // done early/late, or not from a program
     }
-    cells.push(`<div class="cday${inMonth ? "" : " out"}${k === today ? " today" : ""}" data-date="${k}"><div class="cd-hd"><span>${d.getDate()}</span><button class="flagbtn${notes[k] ? " on" : ""}" data-act="daynote" data-c="${c.id}" data-d="${k}" title="${notes[k] ? esc(notes[k]) : "Add a private note (only coaches see it)"}" aria-label="Private note for ${k}">⚑</button></div>
-      ${items.map((it) => `<div class="cw ${it.status}${it.drag ? " drag" : ""}"${it.drag ? ` draggable="true" data-drag="${it.drag}" data-act="wk-open" data-c="${c.id}" tabindex="0" role="button" title="Click to see and change this workout. Drag to move it."` : it.log ? ` data-act="log-open" data-l="${esc(it.log.id)}" tabindex="0" role="button" title="See what was logged"` : ""}><b>${esc(it.title)}${it.moved ? ` <span class="moved" title="Moved from its usual day">↷</span>` : ""}</b>${it.planned ? `<div class="cwn">Done here · planned ${esc(dateLabel(it.planned + "T12:00:00").replace(/,.*$/, ""))} ${Number(it.planned.slice(8))}</div>` : ""}${it.drag ? `<button class="cw-x" data-act="wk-off" data-drag="${it.drag}" title="Remove from calendar" aria-label="Remove ${esc(it.title)} from the calendar">×</button>` : ""}${it.note ? `<div class="cwn">${esc(it.note)}</div>` : ""}
+    cells.push(`<div class="cday${inMonth ? "" : " out"}${k === today ? " today" : ""}" data-date="${k}"><div class="cd-hd"><span>${d.getDate()}</span>${getClip() ? `<button class="pastebtn" data-act="cal-paste" data-c="${c.id}" data-d="${k}" title="Paste the copied workouts starting on this day">Paste</button>` : ""}<button class="flagbtn${notes[k] ? " on" : ""}" data-act="daynote" data-c="${c.id}" data-d="${k}" title="${notes[k] ? esc(notes[k]) : "Add a private note (only coaches see it)"}" aria-label="Private note for ${k}">⚑</button></div>
+      ${items.map((it) => `<div class="cw ${it.status}${it.drag ? " drag" : ""}${UI.calSelMode && it.drag && (UI.calSel || new Set()).has(it.drag) ? " picked" : ""}"${it.drag && UI.calSelMode ? ` data-act="cal-sel" data-k="${it.drag}" tabindex="0" role="checkbox" aria-checked="${(UI.calSel || new Set()).has(it.drag)}" title="Select to move"` : it.drag ? ` draggable="true" data-drag="${it.drag}" data-act="wk-open" data-c="${c.id}" tabindex="0" role="button" title="Click to see and change this workout. Drag to move it."` : it.log ? ` data-act="log-open" data-l="${esc(it.log.id)}" tabindex="0" role="button" title="See what was logged"` : ""}><b>${UI.calSelMode && it.drag ? `<span class="selbox" aria-hidden="true">${(UI.calSel || new Set()).has(it.drag) ? "☑" : "☐"}</span> ` : ""}${esc(it.title)}${it.moved ? ` <span class="moved" title="Moved from its usual day">↷</span>` : ""}</b>${it.planned ? `<div class="cwn">Done here · planned ${esc(dateLabel(it.planned + "T12:00:00").replace(/,.*$/, ""))} ${Number(it.planned.slice(8))}</div>` : ""}${it.drag ? `<button class="cw-x" data-act="wk-off" data-drag="${it.drag}" title="Remove from calendar" aria-label="Remove ${esc(it.title)} from the calendar">×</button>` : ""}${it.note ? `<div class="cwn">${esc(it.note)}</div>` : ""}
         ${it.log ? (it.log.exercises || []).map((e) => e.question ? `<div class="cx"><span class="ck y">?</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub">“${esc((e.answer || "").slice(0, 60))}${(e.answer || "").length > 60 ? "…" : ""}”</span></span></div>` : `<div class="cx"><span class="ck ${(e.sets || []).length ? "y" : "n"}">${(e.sets || []).length ? "✓" : "✗"}</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub num">${esc(setsText(e, it.log.units) || "–")}</span></span></div>`).join("")
           : (it.rx || []).map((x) => `<div class="cx"><span class="ck">${it.status === "missed" ? "✗" : "·"}</span><span>${esc(exMeta(x.ex).name)}</span></div>`).join("")}</div>`).join("")}
     </div>`);
@@ -463,7 +463,9 @@ function calendarHTML(c) {
   const label = first.toLocaleDateString(undefined, { month: "long", year: "numeric" });
   return `<section class="panel"><div class="row"><button class="btn small" data-act="cal-move" data-d="-1" aria-label="Previous month">‹</button><h2 class="grow" style="text-align:center">${label}</h2><button class="btn small" data-act="cal-move" data-d="1" aria-label="Next month">›</button><button class="btn small ghost" data-act="cal-today">Today</button></div>
     <div class="cal-key sub"><span class="cw done">Completed</span><span class="cw missed">Missed</span><span class="cw up">Upcoming</span><span>⚑ private coach note</span><span>Drag a workout to move it · × removes it</span></div>
-    <div class="row cal-view"><span class="sub">View</span><div class="seg" role="group" aria-label="Calendar view"><button class="btn small${calCondensed() ? "" : " on"}" data-act="cal-view" data-v="full" aria-pressed="${!calCondensed()}">Full</button><button class="btn small${calCondensed() ? " on" : ""}" data-act="cal-view" data-v="condensed" aria-pressed="${calCondensed()}">Condensed</button></div></div>
+    ${(() => { const clip = getClip(); const cp = clip && prog(clip.src); return clip ? `<div class="clipbar"><span class="grow"><b>${clip.keys.length} workout${clip.keys.length === 1 ? "" : "s"} copied</b> from “${esc(cp.name)}”. Press <b>Paste</b> on the day the first one should go.</span><button class="btn small ghost" data-act="clip-clear">Clear</button></div>` : ""; })()}
+    ${UI.calSelMode ? `<div class="clipbar"><span class="grow"><b>${(UI.calSel || new Set()).size} selected.</b> Tick the upcoming workouts to move together.</span><button class="btn small primary" data-act="move-open" data-c="${c.id}" ${(UI.calSel || new Set()).size ? "" : "disabled"}>Move selected…</button><button class="btn small ghost" data-act="cal-select">Cancel</button></div>` : ""}
+    <div class="row cal-view"><span class="sub">View</span><button class="btn small${UI.calSelMode ? " on" : ""}" data-act="cal-select" title="Select several workouts and move them together">Select to move</button><span class="grow"></span><div class="seg" role="group" aria-label="Calendar view"><button class="btn small${calCondensed() ? "" : " on"}" data-act="cal-view" data-v="full" aria-pressed="${!calCondensed()}">Full</button><button class="btn small${calCondensed() ? " on" : ""}" data-act="cal-view" data-v="condensed" aria-pressed="${calCondensed()}">Condensed</button></div></div>
     <div class="cal${calCondensed() ? " condensed" : ""}">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<div class="cdow">${x}</div>`).join("")}${cells.join("")}</div></section>`;
 }
 
@@ -705,7 +707,7 @@ function renderTemplates() {
   $("#view").innerHTML = `<div class="row"><div class="grow"><div class="eyebrow">Reusable programs you can copy to any client</div><h1>Saved programs</h1></div><label class="btn" style="cursor:pointer">Import programs file<input type="file" id="tplfile" accept=".json,application/json" hidden></label><button class="btn primary" data-act="tpl-new">+ New saved program</button></div>
     <div class="row filters"><input class="in grow" type="search" id="tpl-q" placeholder="Search saved programs" value="${esc(UI.tplQ || "")}" autocomplete="off" aria-label="Search saved programs"><span class="sub" id="tpl-count"></span></div>
     <div class="plist">${t.map((p) => `<div class="pitem panel" data-n="${esc(p.name.toLowerCase())}" style="flex-direction:column;align-items:stretch"><div class="row"><div class="grow"><b>${esc(p.name)}</b><div class="sub">${p.weeks} weeks · ${p.days.length} day${p.days.length === 1 ? "" : "s"}/week</div></div>
-        <a class="btn small" href="#program-${p.id}" style="text-decoration:none">Edit</a><button class="btn small primary" data-act="sched-open" data-src="${p.id}">Add workouts to a client…</button><button class="btn small" data-act="prog-dup" data-id="${p.id}">Copy whole program…</button></div>
+        <a class="btn small" href="#program-${p.id}" style="text-decoration:none">Edit</a><button class="btn small primary" data-act="cp-open" data-src="${p.id}">Copy workouts…</button><button class="btn small" data-act="sched-open" data-src="${p.id}">Add workouts to a client…</button><button class="btn small" data-act="prog-dup" data-id="${p.id}">Copy whole program…</button></div>
         ${UI.confirm === "dup:" + p.id ? `<div class="panel" style="background:var(--sunken)"><b>Copy all of “${esc(p.name)}” to:</b><select class="in" id="dup-to">${db.clients.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select><div class="row"><button class="btn small primary" data-act="dup-yes" data-id="${p.id}">Make a copy</button><button class="btn small ghost" data-act="cancel">Cancel</button></div><div class="sub">This copies every week and day. To give a client just some workouts, use “Add workouts to a client…”.</div></div>` : ""}</div>`).join("") || `<div class="empty">No saved programs yet.</div>`}</div><div class="empty" id="tpl-none" hidden>No saved programs match “<span></span>”.</div>`;
   filterTemplates();
 }
@@ -1092,25 +1094,136 @@ function schedHTML() {
     <p class="sub">${p.clientId === S.cid ? `These dates replace the program’s usual schedule; workouts you don’t tick stay off the calendar.` : `A copy of “${esc(p.name)}” is made for ${esc(c.name)}, holding just these workouts. The saved program isn’t changed.`} After adding, drag any workout on the calendar to move it.</p>
     <div class="row"><button class="btn primary" data-act="sc-add" ${plan.length && plan.every((x) => x.date) ? "" : "disabled"}>Add ${plan.length || ""} workout${plan.length === 1 ? "" : "s"} to the calendar</button></div>`;
 }
-function schedRedraw() { const el = $("#sched"); if (el) el.innerHTML = schedHTML(); }
+// QA-027 interim fix: redrawing the list kept jumping it back to the top. Scroll positions are kept now.
+function keepScroll(fn) {
+  const boxes = [...document.querySelectorAll(".modal, .sc-list, .cp-grid")].map((el) => [el.className, el.scrollTop, el.scrollLeft]), y = window.scrollY;
+  fn();
+  for (const [cls, top, left] of boxes) { const el = document.querySelector("." + cls.split(" ")[0]); if (el) { el.scrollTop = top; el.scrollLeft = left; } }
+  window.scrollTo(window.scrollX, y);
+}
+function schedRedraw() { const el = $("#sched"); if (el) keepScroll(() => { el.innerHTML = schedHTML(); }); }
 function schedApply() {
   const S = UI.sched, src = prog(S.src), plan = schedPlan(); if (!src || !plan.length) return;
-  let t = src.clientId === S.cid ? src : db.programs.find((x) => x.clientId === S.cid && x.from === src.id && x.schedule === "dated");
-  if (!t) { t = clone(src); t.id = pid(); t.clientId = S.cid; t.template = false; t.from = src.id; t.coach = me().name; t.moves = {}; t.schedule = "dated"; db.programs.push(t); }
+  placeWorkouts(S.cid, src, plan, S.sel);
+  closeModal(); UI.sched = null; UI.clientTab = "calendar"; UI.calMonth = plan[0].date.slice(0, 7);
+  if (location.hash !== "#client-" + S.cid) location.hash = "#client-" + S.cid; else route();
+  toast(`Added ${plan.length} workout${plan.length === 1 ? "" : "s"} to ${client(S.cid).name}’s calendar.`);
+}
+// Put workouts of a program on a client's calendar on given dates ({w, day, date} each). From a saved program, they go into
+// the client's own copy of it (made if needed). The original program is never changed. If a workout is already on their
+// calendar from that copy, a fresh copy is made so nothing already scheduled moves.
+function placeWorkouts(cid, src, plan, sel) {
+  let t = src.clientId === cid ? src : db.programs.find((x) => x.clientId === cid && x.from === src.id && x.schedule === "dated" && !plan.some((p) => (x.moves || {})[p.w + ":" + p.day.id]));
+  if (!t) { t = clone(src); t.id = pid(); t.clientId = cid; t.template = false; t.from = src.id; t.coach = me().name; t.moves = {}; t.schedule = "dated"; db.programs.push(t); }
   else {
     undoSnap = clone(t);
     if (t.schedule !== "dated") { // keep the dates its workouts already had, then switch to picked dates
       const m = {}, cp = P.compile(t); cp.weeks.forEach((wk, w) => wk.days.forEach((day) => { if (day.date) m[w + ":" + day.id] = day.date; }));
       t.moves = m; t.schedule = "dated";
-      if (t === src) for (const k of Object.keys(t.moves)) if (!S.sel.has(k)) delete t.moves[k]; // unticked come off
+      if (t === src && sel) for (const k of Object.keys(t.moves)) if (!sel.has(k)) delete t.moves[k]; // unticked come off
     }
   }
   t.moves = t.moves || {}; for (const x of plan) t.moves[x.w + ":" + x.day.id] = x.date;
-  fixDatedStart(t); save(); closeModal(); UI.sched = null; UI.clientTab = "calendar"; UI.calMonth = plan[0].date.slice(0, 7);
-  if (location.hash !== "#client-" + S.cid) location.hash = "#client-" + S.cid; else route();
-  toast(`Added ${plan.length} workout${plan.length === 1 ? "" : "s"} to ${client(S.cid).name}’s calendar.`);
+  fixDatedStart(t); save();
+  return t;
 }
 
+/* ---- QA-027: copy workouts from a saved program, paste them on a client's calendar, move several at once ---- */
+// The copied workouts (program + "week:day" keys in program order) stay until something else is copied, even across pages.
+const CLIP_KEY = "ppc.clip";
+const getClip = () => { try { const c = JSON.parse(localStorage.getItem(CLIP_KEY)); return c && prog(c.src) ? c : null; } catch { return null; } };
+const setClip = (c) => { try { if (c) localStorage.setItem(CLIP_KEY, JSON.stringify(c)); else localStorage.removeItem(CLIP_KEY); } catch {} };
+function copyOpen(srcId) { UI.copy = { src: srcId, sel: new Set() }; openModal(`<div id="copy">${copyHTML()}</div>`); }
+function copyHTML() {
+  const C = UI.copy, p = prog(C.src); if (!p) return "";
+  const cols = p.days, cell = (w, day) => {
+    const k = w + ":" + day.id; if (!hasWorkout(p, w, day)) return `<td class="cp-off" aria-label="No workout">–</td>`;
+    const names = (day.blocks || []).filter((b) => P.dayActive({ blocks: [b] }, w)).map((b) => exMeta(b.ex).name);
+    return `<td><label class="cp-cell${C.sel.has(k) ? " on" : ""}"><input type="checkbox" data-act="cp-day" data-k="${k}" ${C.sel.has(k) ? "checked" : ""}><b>${esc(day.name)}</b><span class="sub">${esc(names.slice(0, 3).join(", "))}${names.length > 3 ? ` +${names.length - 3}` : ""}</span></label></td>`;
+  };
+  const rows = Array.from({ length: p.weeks }, (_, w) => `<tr><th><label class="cp-wk"><input type="checkbox" data-act="cp-week" data-w="${w}" ${cols.every((d) => !hasWorkout(p, w, d) || C.sel.has(w + ":" + d.id)) && cols.some((d) => hasWorkout(p, w, d)) ? "checked" : ""}> Week ${w + 1}</label></th>${cols.map((d) => cell(w, d)).join("")}</tr>`).join("");
+  return `<div class="row"><div class="grow"><div class="eyebrow">Copy workouts</div><h2>${esc(p.name)}</h2></div><button class="btn small ghost" data-act="modal-close">Close</button></div>
+    <p class="sub">Tick any workouts, from any weeks. Then open a client’s calendar and paste them where you want them. “${esc(p.name)}” itself doesn’t change.</p>
+    <div class="cp-grid"><table><thead><tr><th></th>${cols.map((d) => `<th>${esc(d.name)}${d.weekday != null ? `<span class="sub">${P.WEEKDAYS[d.weekday].slice(0, 3)}</span>` : ""}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="row"><button class="btn small ghost" data-act="cp-clear" ${C.sel.size ? "" : "disabled"}>Clear</button><span class="grow"></span><button class="btn primary" data-act="cp-copy" ${C.sel.size ? "" : "disabled"}>Copy ${C.sel.size || ""} selected</button></div>`;
+}
+function copyRedraw() { const el = $("#copy"); if (el) keepScroll(() => { el.innerHTML = copyHTML(); }); }
+const orderedKeys = (p, sel) => { const out = []; for (let w = 0; w < p.weeks; w++) for (const d of p.days) if (sel.has(w + ":" + d.id)) out.push(w + ":" + d.id); return out; };
+// Where each copied workout lands relative to the first: the program's own spacing (its weekdays, week by week); without
+// weekdays, one a day in order.
+function naturalOffsets(p, keys) {
+  const byKey = {};
+  if (p.days.some((d) => d.weekday != null)) {
+    const cp = P.compile({ ...p, schedule: "weekly", startDate: "2024-01-01", moves: {} });
+    cp.weeks.forEach((wk, w) => wk.days.forEach((d) => { if (d.date) byKey[w + ":" + d.id] = d.date; }));
+  }
+  if (keys.every((k) => byKey[k])) { const t0 = Date.parse(byKey[keys[0]] + "T12:00:00"); return keys.map((k) => Math.round((Date.parse(byKey[k] + "T12:00:00") - t0) / 864e5)); }
+  return keys.map((_, i) => i);
+}
+const addDays = (isoDate, n) => { const d = new Date(isoDate + "T12:00:00"); d.setDate(d.getDate() + n); return iso(d); };
+function pasteOpen(cid, date) {
+  const clip = getClip(); if (!clip) { toast("Copy some workouts from a saved program first."); return; }
+  const p = prog(clip.src), keys = clip.keys.filter((k) => { const [w, did] = k.split(":"); return p.days.some((d) => d.id === did) && +w < p.weeks; });
+  const off = naturalOffsets(p, keys);
+  UI.paste = { cid, src: clip.src, rows: keys.map((k, i) => ({ k, date: addDays(date, off[i]) })) };
+  openModal(`<div id="paste">${pasteHTML()}</div>`);
+}
+function pasteHTML() {
+  const X = UI.paste, p = prog(X.src), c = client(X.cid);
+  const label = (k) => { const [w, did] = k.split(":"), d = p.days.find((x) => x.id === did); return `Week ${+w + 1} · ${esc(d ? d.name : "?")}`; };
+  return `<div class="row"><div class="grow"><div class="eyebrow">Paste ${X.rows.length} workout${X.rows.length === 1 ? "" : "s"} from “${esc(p.name)}”</div><h2>Onto ${esc(c.name)}’s calendar</h2></div><button class="btn small ghost" data-act="modal-close">Cancel</button></div>
+    <p class="sub">Check the dates, change any of them, then confirm. The spacing follows the program; moving the first date moves them all.</p>
+    <div class="pv-list">${X.rows.map((r, i) => `<div class="pv-row"><span class="grow">${label(r.k)}</span><input class="in" type="date" data-pv="${i}" value="${r.date}" aria-label="${label(r.k)} date"><span class="sub">${esc(dateLabel(r.date + "T12:00:00"))}</span></div>`).join("")}</div>
+    <div class="row"><span class="grow"></span><button class="btn primary" data-act="paste-yes">Paste ${X.rows.length} workout${X.rows.length === 1 ? "" : "s"}</button></div>`;
+}
+function pasteApply() {
+  const X = UI.paste, p = prog(X.src); if (!p) return;
+  const plan = X.rows.map((r) => { const [w, did] = r.k.split(":"); return { w: +w, day: p.days.find((d) => d.id === did), date: r.date }; }).filter((x) => x.day && /^\d{4}-\d{2}-\d{2}$/.test(x.date));
+  if (!plan.length) return;
+  placeWorkouts(X.cid, p, plan, null);
+  closeModal(); UI.paste = null; UI.calMonth = plan[0].date.slice(0, 7); route();
+  toast(`Pasted ${plan.length} workout${plan.length === 1 ? "" : "s"} onto ${client(X.cid).name}’s calendar.`);
+}
+// Move: select scheduled (not yet logged) workouts on the calendar and shift them together, keeping their spacing.
+function moveOpen(cid) {
+  const keys = [...(UI.calSel || [])], sched = scheduledFor(cid), rows = keys.map((k) => { const [pid, ws, did] = k.split("|"), s = sched.find((x) => x.p.id === pid && x.w === +ws && x.day.id === did); return s ? { k, from: s.date, name: `${s.day.name} · week ${s.w + 1}` } : null; }).filter(Boolean).sort((a, b) => (a.from < b.from ? -1 : 1));
+  if (!rows.length) { toast("Tick the workouts to move first."); return; }
+  UI.move = { cid, rows, start: rows[0].from };
+  openModal(`<div id="mvm">${moveHTML()}</div>`);
+}
+function moveHTML() {
+  const M = UI.move, d0 = M.rows[0].from, shift = Math.round((Date.parse(M.start + "T12:00:00") - Date.parse(d0 + "T12:00:00")) / 864e5);
+  return `<div class="row"><div class="grow"><div class="eyebrow">Move ${M.rows.length} workout${M.rows.length === 1 ? "" : "s"}</div><h2>${esc(client(M.cid).name)}</h2></div><button class="btn small ghost" data-act="modal-close">Cancel</button></div>
+    <label class="f">New date for the first one<input class="in" type="date" id="mv-start" value="${M.start}"></label>
+    <p class="sub">The rest keep their spacing${shift ? ` (each moves ${Math.abs(shift)} day${Math.abs(shift) === 1 ? "" : "s"} ${shift > 0 ? "later" : "earlier"})` : ""}. They’re moved, not copied, and nothing logged changes.</p>
+    <div class="pv-list">${M.rows.map((r) => `<div class="pv-row"><span class="grow">${esc(r.name)}</span><span class="sub">${esc(dateLabel(r.from + "T12:00:00"))}</span><span aria-hidden="true">→</span><b>${esc(dateLabel(addDays(r.from, shift) + "T12:00:00"))}</b></div>`).join("")}</div>
+    <div class="row"><span class="grow"></span><button class="btn primary" data-act="move-yes" ${shift ? "" : "disabled"}>Move ${M.rows.length} workout${M.rows.length === 1 ? "" : "s"}</button></div>`;
+}
+let undoMany = null;
+function moveApply() {
+  const M = UI.move, shift = Math.round((Date.parse(M.start + "T12:00:00") - Date.parse(M.rows[0].from + "T12:00:00")) / 864e5); if (!shift) return;
+  const touched = new Map();
+  for (const r of M.rows) {
+    const [pid, ws, did] = r.k.split("|"), w = +ws, pr = db.programs.find((x) => x.id === pid), dd = pr && pr.days.find((x) => x.id === did); if (!dd) continue;
+    if (!touched.has(pid)) touched.set(pid, clone(pr));
+    pr.moves = { ...(pr.moves || {}) }; const key = P.moveKey(w, dd), usual = P.dayDate(pr, w, dd), to = addDays(r.from, shift);
+    if (pr.schedule !== "dated" && to === usual) delete pr.moves[key]; else pr.moves[key] = to;
+    if (!Object.keys(pr.moves).length) delete pr.moves;
+  }
+  for (const pid of touched.keys()) { const pr = db.programs.find((x) => x.id === pid); if (pr.schedule === "dated") fixDatedStart(pr); }
+  undoMany = [...touched.values()]; save();
+  closeModal(); UI.move = null; UI.calSel = new Set(); UI.calSelMode = false; UI.calMonth = addDays(M.rows[0].from, shift).slice(0, 7); route();
+  toast(`Moved ${M.rows.length} workout${M.rows.length === 1 ? "" : "s"}.`, { act: "undo-many", label: "Undo" });
+}
+document.addEventListener("input", (ev) => {
+  if (ev.target.dataset && ev.target.dataset.pv != null && UI.paste) { // one pasted date: changing the first shifts the rest with it
+    const i = +ev.target.dataset.pv, v = ev.target.value; if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    if (i === 0) { const d = Math.round((Date.parse(v + "T12:00:00") - Date.parse(UI.paste.rows[0].date + "T12:00:00")) / 864e5); UI.paste.rows.forEach((r) => { r.date = addDays(r.date, d); }); }
+    else UI.paste.rows[i].date = v;
+    const el = $("#paste"); if (el) keepScroll(() => { el.innerHTML = pasteHTML(); }); return;
+  }
+  if (ev.target.id === "mv-start" && UI.move && /^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)) { UI.move.start = ev.target.value; const el = $("#mvm"); if (el) keepScroll(() => { el.innerHTML = moveHTML(); }); return; }
+});
 document.addEventListener("input", (ev) => {
   if (ev.target.id === "tpl-q") { UI.tplQ = ev.target.value; filterTemplates(); }
   else if (ev.target.id === "c-q") { UI.cQ = ev.target.value; filterClients(); }
@@ -1165,6 +1278,20 @@ document.addEventListener("click", (ev) => {
     case "sc-week": { const w = +t.dataset.w, p2 = prog(UI.sched.src); for (const day of p2.days) if (hasWorkout(p2, w, day)) { const k = w + ":" + day.id; if (t.checked) UI.sched.sel.add(k); else UI.sched.sel.delete(k); } schedRedraw(); break; }
     case "sc-all": { const p2 = prog(UI.sched.src); if (UI.sched.sel.size) UI.sched.sel.clear(); else for (let w = 0; w < p2.weeks; w++) for (const day of p2.days) if (hasWorkout(p2, w, day)) UI.sched.sel.add(w + ":" + day.id); schedRedraw(); break; }
     case "sc-add": schedApply(); break;
+    case "cp-open": copyOpen(t.dataset.src); break;
+    case "cp-day": { const k = t.dataset.k; if (t.checked) UI.copy.sel.add(k); else UI.copy.sel.delete(k); copyRedraw(); break; }
+    case "cp-week": { const w = +t.dataset.w, p2 = prog(UI.copy.src); for (const d of p2.days) if (hasWorkout(p2, w, d)) { const k = w + ":" + d.id; if (t.checked) UI.copy.sel.add(k); else UI.copy.sel.delete(k); } copyRedraw(); break; }
+    case "cp-clear": UI.copy.sel.clear(); copyRedraw(); break;
+    case "cp-copy": { const p2 = prog(UI.copy.src), keys = orderedKeys(p2, UI.copy.sel); setClip({ src: p2.id, keys }); closeModal(); UI.copy = null;
+      toast(`Copied ${keys.length} workout${keys.length === 1 ? "" : "s"} from “${p2.name}”. Open a client’s calendar and press Paste on the day the first one should go.`); if (/^#client-/.test(location.hash)) route(); break; }
+    case "clip-clear": setClip(null); route(); break;
+    case "cal-paste": pasteOpen(t.dataset.c, t.dataset.d); break;
+    case "paste-yes": pasteApply(); break;
+    case "cal-select": UI.calSelMode = !UI.calSelMode; UI.calSel = new Set(); keepScroll(() => route()); break;
+    case "cal-sel": { ev.preventDefault(); const k = t.dataset.k; UI.calSel = UI.calSel || new Set(); if (UI.calSel.has(k)) UI.calSel.delete(k); else UI.calSel.add(k); keepScroll(() => route()); break; }
+    case "move-open": moveOpen(t.dataset.c); break;
+    case "move-yes": moveApply(); break;
+    case "undo-many": if (undoMany) { for (const snap of undoMany) { const i = db.programs.findIndex((x) => x.id === snap.id); if (i >= 0) db.programs[i] = snap; } undoMany = null; save(); route(); $("#toast").hidden = true; } break;
     case "ex-new": newExerciseModal(); break;
     case "ex-export": { // every exercise with where it came from and how many programs use it (for tidying the list)
       const uses = {}; for (const p of db.programs) for (const d of p.days || []) for (const b of d.blocks || []) (uses[b.ex] = uses[b.ex] || new Set()).add(p.id);
