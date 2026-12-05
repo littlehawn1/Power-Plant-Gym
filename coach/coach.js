@@ -330,11 +330,14 @@ function renderClients() {
   $("#view").innerHTML = `<div class="row"><div class="grow"><div class="eyebrow">${db.clients.length - arch.length} active clients · everyone’s clients are visible to every coach</div><h1>${UI.showArchived ? "Archived clients" : "Clients"}</h1></div>
       ${arch.length || UI.showArchived ? `<button class="btn small ghost" data-act="show-archived">${UI.showArchived ? "← Active clients" : `Archived (${arch.length})`}</button>` : ""}
       <button class="btn primary" data-act="client-new">+ Add client</button></div>
-    ${UI.confirm === "client-new" && db.cloud ? `<section class="panel"><h2>Add a client</h2>
-        <p>Clients make their own account in the app, so their workouts save to them. Send them this link and have them tap <b>Create an account</b> with their email:</p>
-        <div class="row"><a href="${esc(appLink())}" target="_blank" rel="noopener">${esc(appLink())}</a><button class="btn small" data-act="copy-link">Copy link</button></div>
-        <p class="sub">They appear in this list once they’ve confirmed their email. Then open their page to set their main coach and whether they train in person or remotely.</p>
-        <div class="row"><button type="button" class="btn ghost" data-act="cancel">Close</button></div></section>` : ""}
+    ${UI.confirm === "client-new" && db.cloud ? `<form class="panel" id="newclient-cloud"><h2>Add a client</h2>
+        <p class="sub">No sign-up needed: the client doesn’t have to do anything. You can program, schedule and record their sessions straight away. If they want the app later, use <b>Invite to the app</b> on their page.</p>
+        <div class="form2"><label class="f">Name<input class="in" id="ncc-name" required autocomplete="off"></label>
+        <label class="f">Email (optional, for inviting them later)<input class="in" id="ncc-email" type="email" autocomplete="off"></label>
+        <label class="f">Main coach<select class="in" id="ncc-coach">${db.coaches.map((x) => `<option value="${x.id}" ${x.id === db.me ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+        <label class="f">Training<select class="in" id="ncc-remote"><option value="0">In person</option><option value="1">Remote</option></select></label></div>
+        <div class="row"><span class="grow sub" id="ncc-err" role="alert"></span><button type="button" class="btn ghost" data-act="cancel">Cancel</button><button class="btn primary" id="ncc-go">Add client</button></div>
+        <details class="sub"><summary>Or let them sign themselves up in the app</summary><p>Send them this link and have them tap <b>Create an account</b> with their email: <a href="${esc(appLink())}" target="_blank" rel="noopener">${esc(appLink())}</a> <button type="button" class="btn small" data-act="copy-link">Copy link</button>. They appear here once they’ve confirmed their email.</p></details></form>` : ""}
     ${UI.confirm === "client-new" && !db.cloud ? `<form class="panel" id="newclient"><h2>New client</h2><div class="form2">
         <label class="f">Name<input class="in" id="nc-name" required></label><label class="f">Email (for their invite, once accounts are live)<input class="in" id="nc-email" type="email"></label>
         <label class="f">Coach<select class="in" id="nc-coach">${db.coaches.map((c) => `<option value="${c.id}" ${c.id === db.me ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
@@ -505,7 +508,8 @@ function renderClient(cid) {
       ${db.cloud ? "" : `<label class="btn small" for="logfile" role="button" tabindex="0">Load workouts file from ${esc(c.name.replace(/^Sample client: /, ""))}</label><input type="file" id="logfile" data-c="${cid}" accept=".json,application/json" hidden>`}</div>
     <div class="row"><div class="grow">${db.cloud
       ? `<div class="row"><label class="eyebrow">Main coach <select class="in" id="c-coach" data-c="${cid}"><option value="">–</option>${db.coaches.map((x) => `<option value="${x.id}" ${x.id === c.coachId ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
-          <select class="in" id="c-remote" data-c="${cid}" aria-label="Training"><option value="0">In person</option><option value="1" ${c.remote ? "selected" : ""}>Remote</option></select><span class="sub">${esc(c.email || "")}</span></div>`
+          <select class="in" id="c-remote" data-c="${cid}" aria-label="Training"><option value="0">In person</option><option value="1" ${c.remote ? "selected" : ""}>Remote</option></select><span class="sub">${esc(c.email || "No app login yet")}</span>${c.archived ? "" : `<button class="btn small ghost" data-act="invite-open" data-c="${cid}">${c.email ? "Send app login email" : "Invite to the app"}</button>`}</div>
+        ${UI.invite === cid ? `<form class="row invite" id="invite-form" data-c="${cid}"><label class="f grow">Their email<input class="in" id="inv-email" type="email" required value="${esc(c.email || "")}" autocomplete="off"></label><button class="btn primary" id="inv-go">Send invite</button><button type="button" class="btn ghost" data-act="invite-close">Cancel</button><span class="sub" id="inv-msg" role="status">They get an email to set a password, then sign in to the app with everything you’ve logged for them.</span></form>` : ""}`
       : `<div class="eyebrow">${c.remote ? "Remote" : "In person"} · Main coach: ${esc((db.coaches.find((x) => x.id === c.coachId) || {}).name || "–")}</div>`}<h1>${esc(c.name)}${c.archived ? ` <span class="pill">Archived</span>` : ""}</h1></div>
       ${c.archived ? `<button class="btn small" data-act="client-unarchive" data-c="${cid}">Bring back</button>` : UI.confirm === "archive:" + cid ? `<span class="sub">Archive ${esc(c.name)}? They leave the Clients list; their workouts, programs and maxes are kept.</span><button class="btn small danger" data-act="client-archive-yes" data-c="${cid}">Archive</button><button class="btn small ghost" data-act="cancel">Cancel</button>` : `<button class="btn small ghost" data-act="client-archive" data-c="${cid}">Archive client</button>`}</div>
     ${c.archived ? `<div class="panel" style="background:var(--sunken)">${esc(c.name)} is archived: hidden from the Clients list, everything kept. <b>Bring back</b> puts them back in the list.</div>` : ""}
@@ -1272,6 +1276,8 @@ document.addEventListener("click", (ev) => {
     case "wc-open": UI.cmtOpen = t.dataset.l; keepScroll(() => route()); setTimeout(() => { const ta = document.getElementById("wc-" + t.dataset.l); if (ta) ta.focus(); }, 0); break;
     case "wc-cancel": UI.cmtOpen = null; keepScroll(() => route()); break;
     case "wc-send": sendWorkoutComment(t.dataset.l); break;
+    case "invite-open": UI.invite = t.dataset.c; route(); setTimeout(() => $("#inv-email")?.focus(), 0); break;
+    case "invite-close": UI.invite = null; route(); break;
     case "client-new": UI.confirm = "client-new"; route(); setTimeout(() => $("#nc-name")?.focus(), 0); break;
     case "open-conv": UI.clientTab = "messages"; if (location.hash === "#client-" + t.dataset.c) route(); break;
     case "cm-send": sendCoachMessage(t.dataset.c); break;
@@ -1560,7 +1566,32 @@ function applySettings(p) {
   b.warmupSets = $("#s-warm").checked || !!(b.warmup && !/^\s*(none|no|off|skip)\s*$/i.test(b.warmup));
   save();
 }
+// QA-032: create a client with no sign-up, and invite them to the app later (server function "clients").
+async function clientsFn(body) {
+  const { data, error } = await Cloud.client().functions.invoke("clients", { body });
+  if (error) { let msg = error.message; try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch {} throw new Error(msg); }
+  if (data && data.error) throw new Error(data.error);
+  return data;
+}
+async function reloadData() { try { db = await loadCloud(); snap = hashRows(rowsOf(db)); loadedAt = Date.now(); } catch {} renderTop(); }
 document.addEventListener("submit", (ev) => {
+  if (ev.target.id === "newclient-cloud") {
+    ev.preventDefault(); const go = $("#ncc-go"), err = $("#ncc-err"), name = $("#ncc-name").value.trim();
+    if (!name) { err.textContent = "Give them a name."; return; }
+    go.disabled = true; go.textContent = "Adding…"; err.textContent = "";
+    clientsFn({ action: "create", name, email: $("#ncc-email").value.trim(), coach_id: $("#ncc-coach").value, remote: $("#ncc-remote").value === "1" })
+      .then(async (r) => { UI.confirm = null; await reloadData(); location.hash = "#client-" + r.id; route(); toast(`${name} added. Add workouts to their calendar or coach a session; they don’t need to do anything.`); })
+      .catch((e) => { go.disabled = false; go.textContent = "Add client"; err.textContent = e.message || "Couldn’t add the client."; });
+    return;
+  }
+  if (ev.target.id === "invite-form") {
+    ev.preventDefault(); const cid = ev.target.dataset.c, go = $("#inv-go"), msg = $("#inv-msg"), email = $("#inv-email").value.trim();
+    go.disabled = true; go.textContent = "Sending…";
+    clientsFn({ action: "invite", client_id: cid, email, redirect: appLink() })
+      .then(async (r) => { UI.invite = null; await reloadData(); route(); toast(`Invite sent to ${r.email}. They set a password from the email, then sign in to the app.`); })
+      .catch((e) => { go.disabled = false; go.textContent = "Send invite"; msg.textContent = e.message || "Couldn’t send the invite."; });
+    return;
+  }
   if (ev.target.id === "an-form") { ev.preventDefault(); saveAnn(ev.target); return; }
   if (ev.target.id === "coach-add") { ev.preventDefault(); const v = $("#coach-email").value.trim().toLowerCase(); if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { coachListChange(v, true); $("#coach-email").value = ""; } else toast("Enter an email address."); return; }
   if (ev.target.id !== "newclient") return; ev.preventDefault();
