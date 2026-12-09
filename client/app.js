@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.13.0";
+const APP_VERSION = "0.13.1";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -1163,7 +1163,7 @@ function renderVictory() {
   if (host.dataset.for === sm.wid + ":" + (sm.cmp ? sm.cmp.key : "")) return;
   host.dataset.for = sm.wid + ":" + (sm.cmp ? sm.cmp.key : "");
   host.innerHTML = `<div class="victory" role="dialog" aria-modal="true" aria-label="Workout complete">
-    <div class="v-brand" aria-label="Power Plant"><svg viewBox="0 0 124 44" width="62" height="22" aria-hidden="true"><g fill="currentColor"><rect x="0" y="14" width="10" height="16" rx="3"/><rect x="10" y="2" width="14" height="40" rx="3"/><rect x="26" y="8" width="10" height="28" rx="3"/><rect x="36" y="19" width="52" height="6" rx="3"/><rect x="88" y="8" width="10" height="28" rx="3"/><rect x="100" y="2" width="14" height="40" rx="3"/><rect x="114" y="14" width="10" height="16" rx="3"/></g></svg><span>POWER PLANT</span></div>
+    <div class="v-logo"><img src="brand/logo.png" alt="Power Plant Gym" width="96" height="110"></div>
     <div class="v-big">Nice work!</div>
     <div class="v-what">${esc(sm.name)}</div>
     ${vol > 0 ? `<div class="v-total num">${PPVictory.exact(vol)} <small>${u}</small></div><div class="v-lifted">lifted</div>` : `<div class="v-total">Done!</div>`}
@@ -1174,7 +1174,7 @@ function renderVictory() {
 async function victoryCard() {
   const sm = S.ui.summary, u = S.state.units, w = sm && sm.wid && S.workouts.find((x) => x.id === sm.wid); if (!sm) return null;
   const vol = w ? exactVolume(w) : sm.volume || 0;
-  return PPVictory.card({ title: sm.name, total: vol > 0 ? PPVictory.exact(vol) : "", units: vol > 0 ? u : "", cmp: sm.cmp, date: dateLabel(w ? w.date : Date.now()) });
+  return PPVictory.card({ title: sm.name, total: vol > 0 ? PPVictory.exact(vol) : "", units: vol > 0 ? u : "", cmp: sm.cmp, date: dateLabel(w ? w.date : Date.now()), logo: "brand/logo.png" });
 }
 function saveBlob(blob, name) { const url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1500); }
 

@@ -36,7 +36,7 @@
   const exact = (v) => { const r = Math.round(v * 100) / 100; return r.toLocaleString(undefined, { maximumFractionDigits: 2 }); };
 
   // The share card: an image made for sharing (portrait 4:5), drawn on a canvas.
-  async function card({ title, total, units, cmp, date, brand = "POWER PLANT", footer = "POWER PLANT GYM" }) {
+  async function card({ title, total, units, cmp, date, brand = "POWER PLANT", footer = "POWER PLANT GYM", logo = null }) {
     const W = 1080, H = 1350, c = document.createElement("canvas"); c.width = W; c.height = H;
     const g = c.getContext("2d"), ORANGE = "#f07521", INK = "#1d1e20", GREY = "#a9abae";
     try { await Promise.all(["800 160px 'Barlow Condensed'", "700 48px Inter", "800 48px Inter"].map((f) => document.fonts.load(f))); } catch {}
@@ -48,20 +48,30 @@
     // wordmark: barbell + POWER PLANT
     const bar = (x, y, s) => { g.fillStyle = INK; const r = (a, b, w, h) => { g.beginPath(); g.roundRect(x + a * s, y + b * s, w * s, h * s, 4 * s); g.fill(); };
       r(0, 14, 10, 16); r(10, 2, 14, 40); r(26, 8, 10, 28); r(36, 19, 52, 6); r(88, 8, 10, 28); r(100, 2, 14, 40); r(114, 14, 10, 16); };
-    g.font = `800 64px ${D}`; const wm = g.measureText(brand).width, barW = 124 * 1.2, x0 = (W - (barW + 24 + wm)) / 2;
-    bar(x0, 74, 1.2);
-    g.fillStyle = INK; g.textAlign = "left"; g.textBaseline = "alphabetic"; g.fillText(brand, x0 + barW + 24, 124);
-    g.textAlign = "center";
-    fit("NICE WORK!", 800, 190, D, W - 120); g.fillText("NICE WORK!", W / 2, 360);
-    fit(title, 700, 46, B, W - 120); g.fillText(title, W / 2, 432);
-    if (total) { fit(`${total} ${units}`, 800, 150, D, W - 120); g.fillText(`${total} ${units}`, W / 2, 600); }
-    g.font = `700 40px ${B}`; g.fillText(total ? "lifted" : "Workout complete", W / 2, total ? 652 : 560);
+    const loadImg = (src) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; });
+    const logoImg = logo ? await loadImg(logo) : null;
+    // With the gym's logo: it sits on a white badge at the top (its orange would vanish on the orange card) and the rest moves down a little.
+    const Y = logoImg ? { big: 400, bigSize: 150, title: 462, total: 612, lifted: 658, art: 694, artW: 440, cmp: 1120 } : { big: 360, bigSize: 190, title: 432, total: 600, lifted: 652, art: 690, artW: 520, cmp: 1150 };
+    if (logoImg) {
+      const lh = 196, lw = Math.round(lh * logoImg.width / logoImg.height), pw = lw + 36, ph = lh + 28;
+      g.fillStyle = "#ffffff"; g.beginPath(); g.roundRect((W - pw) / 2, 22, pw, ph, 26); g.fill();
+      g.drawImage(logoImg, (W - lw) / 2, 36, lw, lh);
+    } else {
+      g.font = `800 64px ${D}`; const wm = g.measureText(brand).width, barW = 124 * 1.2, x0 = (W - (barW + 24 + wm)) / 2;
+      bar(x0, 74, 1.2);
+      g.fillStyle = INK; g.textAlign = "left"; g.textBaseline = "alphabetic"; g.fillText(brand, x0 + barW + 24, 124);
+    }
+    g.fillStyle = INK; g.textAlign = "center"; g.textBaseline = "alphabetic";
+    fit("NICE WORK!", 800, Y.bigSize, D, W - 120); g.fillText("NICE WORK!", W / 2, Y.big);
+    fit(title, 700, 46, B, W - 120); g.fillText(title, W / 2, Y.title);
+    if (total) { fit(`${total} ${units}`, 800, logoImg ? 132 : 150, D, W - 120); g.fillText(`${total} ${units}`, W / 2, Y.total); }
+    g.font = `700 40px ${B}`; g.fillText(total ? "lifted" : "Workout complete", W / 2, total ? Y.lifted : Y.total - 40);
     if (cmp) {
       const img = new Image(); const blob = new Blob([svg(cmp.key, INK, 520)], { type: "image/svg+xml" }); const url = URL.createObjectURL(blob);
       await new Promise((ok) => { img.onload = ok; img.onerror = ok; img.src = url; });
-      try { g.drawImage(img, W / 2 - 260, 690, 520, 416); } catch {}
+      try { g.drawImage(img, W / 2 - Y.artW / 2, Y.art, Y.artW, Y.artW * 0.8); } catch {}
       URL.revokeObjectURL(url);
-      g.fillStyle = INK; fit(`That’s about ${cmp.text}!`, 800, 58, B, W - 100); g.fillText(`That’s about ${cmp.text}!`, W / 2, 1150);
+      g.fillStyle = INK; fit(`That’s about ${cmp.text}!`, 800, 58, B, W - 100); g.fillText(`That’s about ${cmp.text}!`, W / 2, Y.cmp);
     }
     g.fillStyle = GREY; g.font = `700 36px ${B}`; g.fillText(date, W / 2, H - 98);
     g.fillStyle = ORANGE; g.font = `800 44px ${D}`; g.fillText(footer, W / 2, H - 44);
