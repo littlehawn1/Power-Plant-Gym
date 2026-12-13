@@ -571,10 +571,10 @@ const MERGE_FIELDS = [
   ["video", "Video", (id) => videoOf(exMeta(id)) || ""],
   ["guide", "How-to guide", (id) => { const g = guideFor(id); return g ? `${(g.s || []).length} steps, ${(g.c || []).length} cues${g === baseGuide(id) ? " (the app’s)" : ""}` : ""; }],
 ];
-function mergeOpen(ids) {
+function mergeOpen(ids, keepId) {
   ids = [...new Set(ids)].filter((id) => !exMeta(id).deleted);
   if (ids.length < 2) { toast("Pick at least two exercises to merge."); return; }
-  const keep = [...ids].sort((a, b) => (isBuiltIn(b) - isBuiltIn(a)) || (usageTotal(usageOf(b)) - usageTotal(usageOf(a))) || (!!videoOf(exMeta(b)) - !!videoOf(exMeta(a))))[0];
+  const keep = ids.includes(keepId) ? keepId : [...ids].sort((a, b) => (isBuiltIn(b) - isBuiltIn(a)) || (usageTotal(usageOf(b)) - usageTotal(usageOf(a))) || (!!videoOf(exMeta(b)) - !!videoOf(exMeta(a))))[0];
   UI.merge = { ids, keep, pick: {} };
   mergeDefaults();
   openModal(`<div id="merge">${mergeHTML()}</div>`);
@@ -740,17 +740,36 @@ function readExForm() {
   return out;
 }
 function openExercise(id) {
+  UI.mgw = { id, sel: new Set(), q: "" };
   const m = exMeta(id), mine = !isBuiltIn(id), changed = !mine && db.custom[id], v = videoOf(m), uses = exUses(id);
   const used = uses.length ? `Used in ${uses.length} program${uses.length === 1 ? "" : "s"}: ${uses.slice(0, 6).map((p) => esc(p.name) + (p.clientId && client(p.clientId) ? ` (${esc(client(p.clientId).name)})` : "")).join(", ")}${uses.length > 6 ? "…" : ""}` : "Not in any program yet.";
   const form = { ...m, video: m.video || (GYMV[id] || ""), fields: m.fields || defaultFields(id) };
-  openModal(`<div class="row"><div class="grow"><div class="eyebrow">${esc(m.muscle || "Other")} · ${esc(m.kind || "other")}${mine ? " · added by coaches" : changed ? " · gym exercise, edited" : " · gym exercise"}</div><h2>${esc(m.name)}</h2></div><button class="btn small ghost" data-act="modal-close">Close</button></div>
+  openModal(`<div class="row"><div class="grow"><div class="eyebrow">${esc(m.muscle || "Other")} · ${esc(m.kind || "other")}${mine ? " · added by coaches" : changed ? " · gym exercise, edited" : " · gym exercise"}</div><h2>${esc(m.name)}</h2></div><button class="btn small" data-act="mgw-show" title="Merge duplicates of this exercise into it">Merge…</button><button class="btn small ghost" data-act="modal-close">Close</button></div>
     ${v ? `<p><a href="${esc(v)}" target="_blank" rel="noopener">▶ Watch the video</a></p>` : `<p class="sub">No video yet. Add a YouTube link below.</p>`}
     <p class="sub">${used}</p>
     ${exFormHTML(form)}
     <div class="row"><button class="btn primary" data-act="ex-save" data-id="${esc(id)}">Save</button>${changed ? `<button class="btn" data-act="ex-reset" data-id="${esc(id)}">Reset to the original</button>` : ""}<span class="grow"></span>
       ${uses.length ? `<span class="sub">To delete it, take it out of those programs first.</span>` : `<button class="btn danger" data-act="ex-del" data-id="${esc(id)}">Delete</button>`}</div>
-    ${uses.length ? "" : `<p class="sub">${mine ? "Deleting removes it for every coach (you can undo right after)." : "A deleted gym exercise can be brought back from the “Deleted” filter."}</p>`}`);
+    ${uses.length ? "" : `<p class="sub">${mine ? "Deleting removes it for every coach (you can undo right after)." : "A deleted gym exercise can be brought back from the “Deleted” filter."}</p>`}
+    <details class="panel mgw" id="mgw"><summary><b>Merge with other exercises…</b> <span class="sub">for duplicates of this one</span></summary>
+      <p class="sub">Pick the exercises that are really “${esc(m.name)}”. Next you choose which name, video and other details to keep; nothing changes until you confirm, and it can be undone.</p>
+      <input class="in" id="mgw-q" type="search" autocomplete="off" placeholder="Search exercises to merge in" aria-label="Search exercises to merge in">
+      <div id="mgw-body">${mgwBodyHTML()}</div>
+    </details>`);
 }
+// Merge from one exercise: search and tick the others, then the usual merge screen opens with this one kept.
+function mgwBodyHTML() {
+  const W = UI.mgw; if (!W) return "";
+  const words = String(W.q || "").toLowerCase().split(/\s+/).filter(Boolean), me0 = exMeta(W.id), key = normName(me0.name);
+  const cands = allEx().filter((x) => x.id !== W.id && x.kind !== "question" && words.every((w) => x.name.toLowerCase().includes(w)))
+    .sort((a, b) => (W.sel.has(b.id) - W.sel.has(a.id)) || ((normName(b.name) === key) - (normName(a.name) === key)) || a.name.localeCompare(b.name));
+  const shown = cands.slice(0, 40), sel = [...W.sel].map(exMeta);
+  return `${sel.length ? `<div class="mgw-sel">${sel.map((x) => `<button class="pill accent" data-act="mgw-toggle" data-x="${esc(x.id)}" title="Remove">${esc(x.name)} ×</button>`).join("")}</div>` : ""}
+    <div class="mgw-list">${shown.map((x) => { const u = usageTotal(usageOf(x.id)); return `<label class="mg-ex${W.sel.has(x.id) ? " on" : ""}"><input type="checkbox" data-act="mgw-toggle" data-x="${esc(x.id)}" ${W.sel.has(x.id) ? "checked" : ""}><span class="grow"><b>${esc(x.name)}</b><span class="sub"> · ${esc(x.muscle || "Other")} · ${esc(x.kind || "other")}${isBuiltIn(x.id) ? "" : " · added by coaches"}${u ? ` · used ${u}×` : ""}</span></span></label>`; }).join("") || `<div class="empty">No exercise matches “${esc(W.q)}”.</div>`}
+      ${cands.length > shown.length ? `<p class="sub">${cands.length - shown.length} more. Type more of the name to narrow it down.</p>` : ""}</div>
+    <div class="row"><span class="grow sub">${sel.length ? `${sel.length} selected` : "Tick one or more."}</span><button class="btn primary" data-act="mgw-go" ${sel.length ? "" : "disabled"}>Merge ${sel.length ? sel.length + 1 + " exercises" : ""}…</button></div>`;
+}
+function mgwRedraw() { const el = $("#mgw-body"); if (el) keepScroll(() => { el.innerHTML = mgwBodyHTML(); }); }
 function newExerciseModal() {
   openModal(`<div class="row"><h2 class="grow">New exercise</h2><button class="btn small ghost" data-act="modal-close">Close</button></div>
     <p class="sub">It’s saved for every coach and shows up when you add an exercise to a program.</p>${exFormHTML(null)}
@@ -1385,7 +1404,7 @@ function asgNudge(k, days) {
 }
 // QA-027 interim fix: redrawing the list kept jumping it back to the top. Scroll positions are kept now.
 function keepScroll(fn) {
-  const boxes = [...document.querySelectorAll(".modal, .cp-grid, .asg-grid, .asg-cal")].map((el) => [el.className, el.scrollTop, el.scrollLeft]), y = window.scrollY;
+  const boxes = [...document.querySelectorAll(".modal, .cp-grid, .asg-grid, .asg-cal, .mgw-list")].map((el) => [el.className, el.scrollTop, el.scrollLeft]), y = window.scrollY;
   fn();
   for (const [cls, top, left] of boxes) { const el = document.querySelector("." + cls.split(" ")[0]); if (el) { el.scrollTop = top; el.scrollLeft = left; } }
   window.scrollTo(window.scrollX, y);
@@ -1444,6 +1463,7 @@ function moveApply() {
   toast(`Moved ${M.rows.length} workout${M.rows.length === 1 ? "" : "s"}.`, { act: "undo-many", label: "Undo" });
 }
 document.addEventListener("input", (ev) => {
+  if (ev.target.id === "mgw-q" && UI.mgw) { UI.mgw.q = ev.target.value; mgwRedraw(); return; }
   if (ev.target.id === "mv-start" && UI.move && /^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)) { UI.move.start = ev.target.value; const el = $("#mvm"); if (el) keepScroll(() => { el.innerHTML = moveHTML(); }); return; }
 });
 document.addEventListener("input", (ev) => {
@@ -1546,6 +1566,9 @@ document.addEventListener("click", (ev) => {
       toast(`Downloaded ${list.length} exercises.`); break; }
     case "ex-open": openExercise(t.dataset.id); break;
     case "mg-open": mergeOpen(t.dataset.ids.split(",")); break;
+    case "mgw-toggle": { if (t.tagName === "BUTTON") ev.preventDefault(); const W = UI.mgw, x = t.dataset.x; if (W.sel.has(x)) W.sel.delete(x); else W.sel.add(x); mgwRedraw(); break; }
+    case "mgw-show": { const d = $("#mgw"); if (d) { d.open = true; d.scrollIntoView({ block: "start", behavior: "smooth" }); setTimeout(() => $("#mgw-q")?.focus(), 300); } break; }
+    case "mgw-go": { const W = UI.mgw; if (W && W.sel.size) mergeOpen([W.id, ...W.sel], W.id); break; }
     case "mg-keep": UI.merge.keep = t.dataset.id; mergeDefaults(); mergeRedraw(); break;
     case "mg-pick": UI.merge.pick[t.dataset.f] = t.dataset.id; mergeRedraw(); break;
     case "mg-go": mergeApply(); break;
