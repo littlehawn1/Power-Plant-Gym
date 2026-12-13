@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.13.4";
+const APP_VERSION = "0.13.5";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -322,7 +322,7 @@ function load() {
   if (PREVIEW) { // what the dashboard handed over: the client's program (with maxes) and their logged workouts
     let pv = null; try { pv = JSON.parse(localStorage.getItem("ppc1.preview")); } catch {}
     S.state = normalize({ units: (pv && pv.units) || "lb", rm5: (pv && pv.rm5) || {} });
-    S.workouts = (pv && pv.workouts) || []; S.days = {}; S.program = (pv && pv.program) || PPSample.program(); S.programs = []; if (pv && pv.programs && pv.programs.length && !setPrograms(pv.programs, (pv.program && pv.program.maxes) || {}, false)) S.program = (pv && pv.program) || PPSample.program();
+    S.workouts = (pv && pv.workouts) || []; S.days = {}; S.program = (pv && pv.program) || PPSample.program(); S.programs = []; if (pv && pv.programs && pv.programs.length && !setPrograms(pv.programs, (pv.program && pv.program.maxes) || {})) S.program = (pv && pv.program) || PPSample.program();
     S.previewName = (pv && pv.name) || "this client";
     document.body.insertAdjacentHTML("afterbegin", `<div class="preview-bar">Preview of <b>${esc(S.previewName)}</b>’s app. Try anything; nothing here is saved or sent. <button class="btn small" onclick="window.close()">Close</button></div>`);
     return;
@@ -627,46 +627,43 @@ function program() { // the program as the client runs it, week by week
   if (S.program !== _rawProg) { _rawProg = S.program; _compiled = S.program && S.program.v === 2 ? window.PPProgram.compile(S.program) : S.program; }
   return _compiled;
 }
-// A client can have several programs from their coach. All of them are in the app; the one picked shows on the Today
-// and Program screens (the newest current one unless the client picked another), and the others' next workouts are
-// listed on Today. Programs with no workouts on them are left out.
+// A client can have several programs from their coach. The app opens the one with their next workout (a workout in
+// progress keeps its program), and Today also lists workouts from the other programs that are due today or missed,
+// so nothing scheduled is hidden. Programs with no workouts on them are left out.
 const compileRaw = (p) => (p && p.v === 2 ? PP.compile(p) : p);
-function progSpan(p) {
-  const cp = compileRaw(p), days = cp && cp.weeks ? cp.weeks.flatMap((w) => w.days) : [], ds = days.map((d) => d.date).filter(Boolean).sort(), today = todayISO();
-  const status = !ds.length ? "now" : ds[ds.length - 1] < today ? "done" : ds[0] > today ? "soon" : "now";
-  return { n: days.length, first: ds[0] || "", last: ds[ds.length - 1] || "", status };
+const progDays = (p) => { const cp = compileRaw(p); return cp && cp.weeks ? cp.weeks.reduce((n, w) => n + w.days.length, 0) : 0; };
+function autoPick(list) {
+  const a = S.state && S.state.active, act = a && a.prog && list.find((p) => p.id === a.prog.id); if (act) return act;
+  const today = todayISO(); let best = null, bestD = null;
+  for (const p of list) { const cp = compileRaw(p), nd = nextDay(cp); if (!nd) continue; const d = cp.weeks[nd.w].days[nd.d].date; if (d && d >= today && (!bestD || d < bestD)) { best = p; bestD = d; } }
+  if (best) return best;
+  const pk = PP.pickProgram(list, today); return (pk && list.find((p) => p.id === pk.id)) || list[0] || null;
 }
 // list: the coach's programs as rows ({ ...data, id, name, _at }). Sets S.programs and S.program.
-function setPrograms(list, maxes, remember) {
-  const live = (list || []).filter((p) => progSpan(p).n);
-  const best = PP.pickProgram(live, todayISO()), saved = remember ? lsGet("pp1.progPick") : S.progPick;
-  const rank = { now: 0, soon: 1, done: 2 }, info = new Map(live.map((p) => [p.id, progSpan(p)]));
-  live.sort((a, b) => { const x = info.get(a.id), y = info.get(b.id); return rank[x.status] - rank[y.status] || (x.status === "soon" ? x.first.localeCompare(y.first) : y.first.localeCompare(x.first)); });
-  S.programs = live.map((p) => { const o = { ...p, maxes, sample: false, cloud: true }; delete o._at; return o; });
-  const pick = S.programs.find((p) => p.id === saved) || (best && S.programs.find((p) => p.id === best.id)) || null;
-  S.program = pick; S.progPick = pick ? pick.id : null;
-  return pick;
+function setPrograms(list, maxes) {
+  S.programs = (list || []).filter((p) => progDays(p)).map((p) => ({ ...p, maxes, sample: false, cloud: true }));
+  S.program = autoPick(S.programs); for (const p of S.programs) delete p._at;
+  return S.program;
 }
-function switchProgram(id) {
-  const p = (S.programs || []).find((x) => x.id === id); if (!p) return;
-  if (S.state.active) { toast("Finish or cancel your current workout before switching programs."); return; }
-  S.program = p; S.progPick = id; S.ui.openDay = null;
-  if (COACH_Q === null && !PREVIEW) { lsSet("pp1.progPick", id); lsSet("pp1.program", p); }
-  render();
+function useProgram(id) {
+  const p = (S.programs || []).find((x) => x.id === id); if (!p) return false;
+  S.program = p; S.ui.openDay = null; if (COACH_Q === null && !PREVIEW) lsSet("pp1.program", p);
+  return true;
 }
-function progSwitchHTML() {
-  const list = S.programs || []; if (list.length < 2 || !S.program) return "";
-  const groups = [["now", "Current"], ["soon", "Coming up"], ["done", "Finished"]].map(([k, h]) => [h, list.filter((p) => progSpan(p).status === k)]).filter((g) => g[1].length);
-  return `<label class="prog-switch"><span>Your programs (${list.length})</span><select id="prog-pick" ${S.state.active ? "disabled title=\"Finish your current workout first\"" : ""}>${groups.map(([h, ps]) => `<optgroup label="${h}">${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === S.program.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</optgroup>`).join("")}</select></label>`;
+// Workouts from the client's other programs that are due today or were missed (last 2 weeks): [{ pid, w, d, day }]
+function otherDue() {
+  const today = todayISO(), out = [];
+  for (const p of S.programs || []) {
+    if (!S.program || p.id === S.program.id) continue;
+    const cp = compileRaw(p), done = programDone(cp);
+    cp.weeks.forEach((wk, w) => wk.days.forEach((day, d) => { if (day.date === today && !done[dayKey(w, d)]) out.push({ pid: p.id, w, d, day }); }));
+    for (const m of missedDays(cp)) out.push({ pid: p.id, ...m, missed: true });
+  }
+  return out;
 }
-// The next workout in each of the client's other programs (current and upcoming ones).
-function otherProgramsHTML() {
-  const rows = (S.programs || []).filter((p) => S.program && p.id !== S.program.id && progSpan(p).status !== "done").map((p) => {
-    const cp = compileRaw(p), nd = nextDay(cp); if (!nd) return "";
-    const day = cp.weeks[nd.w].days[nd.d], when = day.date ? (day.date === todayISO() ? "Today" : dateLabel(day.date + "T12:00:00")) : "Next up";
-    return `<div class="mrow"><span class="grow"><b>${esc(day.name)}</b><br><span class="sub">${esc(p.name)} · Week ${nd.w + 1} · ${esc(when)}</span></span><button class="btn small" data-act="prog-switch" data-id="${esc(p.id)}">Open</button></div>`;
-  }).join("");
-  return rows ? `<section class="panel"><h2>Your other programs</h2>${rows}</section>` : "";
+function alsoTodayHTML(list) {
+  const today = list.filter((x) => !x.missed); if (!today.length) return "";
+  return `<section class="panel"><h2>Also today</h2>${today.map((x) => `<div class="mrow"><span class="grow"><b>${esc(x.day.name)}</b><br><span class="sub">${x.day.items.length} exercises</span></span>${S.state.active ? "" : `<button class="btn small" data-act="start-other" data-id="${esc(x.pid)}" data-w="${x.w}" data-d="${x.d}">Start</button>`}</div>`).join("")}</section>`;
 }
 const TRACKF = { wr: ["w", "r"], time: ["s"], dt: ["d", "s"], wd: ["w", "d"] };
 const gkey = (x) => x && (x.group || (x.rx && x.rx.group)) || null;
@@ -1064,9 +1061,10 @@ function renderWorkout() {
   if (!a) {
     const pr = program(), nd = nextDay(pr);
     let coachPanel = "";
-    const missed = missedDays(pr).filter((m) => !(nd && m.w === nd.w && m.d === nd.d));
+    const others = otherDue();
+    const missed = [...missedDays(pr).filter((m) => !(nd && m.w === nd.w && m.d === nd.d)), ...others.filter((x) => x.missed)].sort((x, y) => (x.day.date < y.day.date ? -1 : 1));
     const missedPanel = missed.length ? `<section class="panel missed"><div class="row"><h2 class="grow">Missed workouts</h2><span class="pill bad">${missed.length}</span></div><span class="sub">From the last 2 weeks. Fit them in when you can, in any order.</span>
-      ${missed.slice().reverse().slice(0, S.ui.allMissed ? 99 : 3).map((m) => `<div class="mrow"><span class="grow"><b>${esc(m.day.name)}</b><br><span class="sub">Week ${m.w + 1} · ${dateLabel(m.day.date + "T12:00:00")}</span></span><button class="btn small" data-act="start-day" data-w="${m.w}" data-d="${m.d}">Start</button></div>`).join("")}
+      ${missed.slice().reverse().slice(0, S.ui.allMissed ? 99 : 3).map((m) => `<div class="mrow"><span class="grow"><b>${esc(m.day.name)}</b><br><span class="sub">Week ${m.w + 1} · ${dateLabel(m.day.date + "T12:00:00")}</span></span><button class="btn small" data-act="${m.pid ? "start-other" : "start-day"}"${m.pid ? ` data-id="${esc(m.pid)}"` : ""} data-w="${m.w}" data-d="${m.d}">Start</button></div>`).join("")}
       ${missed.length > 3 ? `<button class="btn small ghost" data-act="all-missed">${S.ui.allMissed ? "Show fewer" : `See all missed workouts (${missed.length})`}</button>` : ""}</section>` : "";
     if (pr && nd) {
       const day = pr.weeks[nd.w].days[nd.d], wk = pr.weeks[nd.w], miss = missingMaxes(day);
@@ -1087,7 +1085,7 @@ function renderWorkout() {
     const chips = st.routines.map((r) => `<button class="chip" data-act="pick" data-r="${esc(r.id)}" aria-pressed="${!!sel && r.id === sel.id}">${esc(r.name)}${r.id === st.next ? '<span class="nx">• next</span>' : ""}</button>`).join("");
     const last = S.workouts[0];
     return `${header(last ? `Last session: ${esc(wName(last))}, ${dateLabel(last.date)}` : "Ready when you are", "Today")}
-      ${progSwitchHTML()}${coachPanel}${missedPanel}${otherProgramsHTML()}${COACH_Q === null && !PREVIEW ? annPanel() : ""}
+      ${coachPanel}${alsoTodayHTML(others)}${missedPanel}${COACH_Q === null && !PREVIEW ? annPanel() : ""}
       <h2>Your own workouts</h2>
       <section class="panel">
         ${chips ? `<div class="chips" role="group" aria-label="Routine">${chips}</div>` : ""}
@@ -1223,7 +1221,7 @@ function saveBlob(blob, name) { const url = URL.createObjectURL(blob), a = docum
 /* ================= Program tab ================= */
 function renderProgram() {
   const pr = program();
-  if (!pr) return `${header("From your coach", "Program")}${progSwitchHTML()}<div class="empty">No program yet. When your coach assigns you one, it shows up here.</div>`;
+  if (!pr) return `${header("From your coach", "Program")}<div class="empty">No program yet. When your coach assigns you one, it shows up here.</div>`;
   const done = programDone(pr), doneId = programDone(pr, true), nd = nextDay(pr);
   const total = pr.weeks.reduce((n, w) => n + w.days.length, 0), finished = Object.keys(done).length;
   const weeks = pr.weeks.map((wk, w) => !wk.days.length ? "" : `<section class="panel"><div class="row"><h2 class="grow">Week ${w + 1}</h2><span class="sub num">${wk.days.filter((_, d) => done[dayKey(w, d)]).length}/${wk.days.length} done</span></div>
@@ -1237,7 +1235,6 @@ function renderProgram() {
       </div>`;
     }).join("")}</section>`).join("");
   return `${header(`From ${esc(pr.coach)} · ${finished} of ${total} workouts done`, esc(pr.name))}
-    ${progSwitchHTML()}
     ${pr.sample ? `<div class="msg action" style="align-self:stretch"><span>This is a sample program so you can try the app. Your coach’s program replaces it as soon as they assign one to you.</span></div>` : ""}
     <div class="bars" style="grid-template-columns:minmax(0,1fr)"><span class="track"><span class="fill" style="display:block;width:${(finished / total) * 100}%"></span></span></div>
     ${weeks}
@@ -1624,7 +1621,7 @@ function renderSetup() {
     ${CL.user ? `<section class="panel"><h2>Account</h2><span class="sub">Signed in as <b>${esc(CL.user.email || "")}</b>. Your workouts, settings and maxes save to your account, and your coaches see your workouts and notes.</span>
       ${CL.failed ? `<span class="note">Some changes haven’t reached your account yet. They’ll go up when you’re back online.</span>` : ""}
       <div class="row"><button class="btn small ghost" data-act="signout">Sign out</button></div></section>
-    <section class="panel"><h2>Coach program</h2><span class="sub">${S.program && S.program.cloud ? `${(S.programs || []).length > 1 ? `Your coach has given you ${S.programs.length} programs. You’re looking at <b>${esc((program() || {}).name || "")}</b>; switch on the Today or Program screen.` : `Your coach’s program: <b>${esc((program() || {}).name || "")}</b>.`} Changes your coach makes show up here on their own.` : "Your coach hasn’t assigned you a program yet, so the sample program is showing. Your coach’s program appears here as soon as they assign it."}</span></section>`
+    <section class="panel"><h2>Coach program</h2><span class="sub">${S.program && S.program.cloud ? `Your coach’s program: <b>${esc((program() || {}).name || "")}</b>. Changes your coach makes show up here on their own.` : "Your coach hasn’t assigned you a program yet, so the sample program is showing. Your coach’s program appears here as soon as they assign it."}</span></section>`
     : `<section class="panel"><h2>Coach program</h2><span class="sub">${S.program && S.program.sample ? "You’re using the sample program." : `Using “${esc((program() || {}).name || "")}”.`}</span>
       <div class="row"><label class="btn small" for="progfile" role="button" tabindex="0">Load a program file</label><button class="btn small" data-act="send-coach">Send my workouts to my coach</button><input type="file" id="progfile" accept=".json,application/json" hidden>${S.program && !S.program.sample ? `<button class="btn small ghost" data-act="prog-sample">Go back to the sample</button>` : ""}</div></section>`}
     ${maxIds.length ? `<section class="panel"><h2>Your maxes (${u})</h2><span class="sub">Percentages in your program are of your <b>target max</b>. A 5-rep max converts to an estimated max with 5RM ÷ 0.83, rounded up to the nearest ${PP.roundStep(u)}. When you log a new 5RM it’s saved here and your coach decides on a new target.</span>
@@ -1726,7 +1723,7 @@ document.addEventListener("click", async (ev) => {
       startCoachDay(+b.dataset.w, +b.dataset.d); break; }
     case "coach-pick": location.search = "?coach=" + encodeURIComponent(b.dataset.c); break;
     case "prog-sample": S.program = PPSample.program(); try { localStorage.removeItem("pp1.program"); } catch {} toast("Back to the sample program."); render(); break;
-    case "prog-switch": switchProgram(b.dataset.id); break;
+    case "start-other": if (S.state.active) break; if (useProgram(b.dataset.id)) startCoachDay(+b.dataset.w, +b.dataset.d); break;
     case "open-day": S.ui.openDay = S.ui.openDay === b.dataset.k ? null : b.dataset.k; render(); break;
     case "wk-refresh": if (refreshActive()) { render(); toast("Updated to your coach’s latest version."); } break;
     case "set-done": tickSet(+b.dataset.e, +b.dataset.s); break;
@@ -1865,7 +1862,6 @@ document.addEventListener("input", (ev) => {
 });
 document.addEventListener("change", (ev) => {
   const t = ev.target, st = S.state;
-  if (t.id === "prog-pick") { switchProgram(t.value); return; }
   if (t.dataset.f && S.state.active) { // tidy the field in place (no re-render, so focus can move to the next box)
     const it = S.state.active.items[+t.dataset.e], si = +t.dataset.s, x = it && it.sets[si]; if (!x) return;
     if (t.dataset.f === "s") t.value = mmss(x.s);
@@ -1981,7 +1977,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
 // and the coach's program, maxes and anything changed on another device come down on start and on return.
 const Cloud = window.PPCloud;
 const CL = { user: null, pushing: false, again: false, failed: false, timer: null, pulledAt: 0 };
-const LOCAL_KEYS = ["pp1.state", "pp1.workouts", "pp1.days", "pp1.program", "pp1.programs", "pp1.progPick", "pp1.wsync", "pp1.stateAt", "pp1.stateSynced", "pp1.uid", "pp1.msgs"];
+const LOCAL_KEYS = ["pp1.state", "pp1.workouts", "pp1.days", "pp1.program", "pp1.programs", "pp1.wsync", "pp1.stateAt", "pp1.stateSynced", "pp1.uid", "pp1.msgs"];
 function stateChanged() { lsSet("pp1.stateAt", Date.now()); cloudSoon(); }
 function cloudSoon(ms = 2000) { if (!CL.user) return; clearTimeout(CL.timer); CL.timer = setTimeout(pushAll, ms); }
 const RECENT = 14 * 864e5; // new 5RMs from workouts older than this aren't sent to the coach again
@@ -2077,7 +2073,7 @@ async function pull() {
   const maxes = {};
   for (const m of mx.data || []) { const o = {}; for (const k of ["rm5", "rm1", "target"]) if (m[k] != null && +m[k] > 0) o[k] = +m[k]; maxes[m.ex] = o; }
   const keep = S.program; void today;
-  if (setPrograms(progs, maxes, true)) { lsSet("pp1.program", S.program); lsSet("pp1.programs", S.programs); }
+  if (setPrograms(progs, maxes)) { lsSet("pp1.program", S.program); lsSet("pp1.programs", S.programs); }
   else { S.programs = []; try { localStorage.removeItem("pp1.programs"); } catch {} if (keep && keep.cloud) { S.program = PPSample.program(); try { localStorage.removeItem("pp1.program"); } catch {} } else S.program = keep; }
 
   if (Cloud.hash([S.state, S.workouts, S.days, S.program, S.programs]) !== before) render();
@@ -2121,7 +2117,7 @@ async function startCoachMode() {
   const maxes = {};
   for (const m of mx.data || []) { const o = {}; for (const k of ["rm5", "rm1", "target"]) if (m[k] != null && +m[k] > 0) o[k] = +m[k]; maxes[m.ex] = o; }
   S.coachMaxes = maxes;
-  if (!setPrograms(progs, maxes, false)) S.program = { v: 2, id: "none", name: "No program yet", weeks: 1, schedule: "flexible", days: [], maxes };
+  if (!setPrograms(progs, maxes)) S.program = { v: 2, id: "none", name: "No program yet", weeks: 1, schedule: "flexible", days: [], maxes };
   S.workouts = (wo.data || []).map((r) => ({ ...(r.data || {}), id: r.id })).sort((x, y) => (x.date < y.date ? 1 : -1));
   // anything recorded here that hadn't reached the server yet (no signal mid-session) goes in first
   const pend = lsGet("pp1.cpending") || [];

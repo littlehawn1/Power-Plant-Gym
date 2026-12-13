@@ -500,7 +500,7 @@ function renderClient(cid) {
   setNav("clients");
   const c = client(cid), logs = logsOf(cid), tab = UI.clientTab || "calendar";
   const inApp = appProgram(cid), nProg = programsOf(cid).length;
-  const progs = programsOf(cid).map((p) => `<div class="pitem"><div class="grow"><b>${esc(p.name)}</b>${!P.compile(p).weeks.some((w) => w.days.length) ? ` <span class="pill" title="Nothing scheduled in it, so their app doesn’t list it">Not in their app</span>` : nProg > 1 && inApp && inApp.id === p.id ? ` <span class="pill good" title="Their app lists all their programs; this one opens first">In their app · opens first</span>` : ` <span class="pill good" title="Their app lists all their programs">In their app</span>`}<div class="sub">${p.weeks} weeks · ${p.days.length} days/week · ${p.schedule === "dated" ? "on picked dates" : p.schedule === "weekly" ? "scheduled by day" : "any order"} · ${esc(programWeekNow(p) || "")}</div></div>
+  const progs = programsOf(cid).map((p) => `<div class="pitem"><div class="grow"><b>${esc(p.name)}</b>${!P.compile(p).weeks.some((w) => w.days.length) ? ` <span class="pill" title="Nothing scheduled in it, so their app doesn’t list it">Not in their app</span>` : ` <span class="pill good" title="Its workouts show in their app on the day they’re scheduled">In their app</span>`}<div class="sub">${p.weeks} weeks · ${p.days.length} days/week · ${p.schedule === "dated" ? "on picked dates" : p.schedule === "weekly" ? "scheduled by day" : "any order"} · ${esc(programWeekNow(p) || "")}</div></div>
       <a class="btn small primary" href="#program-${p.id}" style="text-decoration:none">Edit</a><button class="btn small" data-act="prog-dup" data-id="${p.id}">Copy…</button><button class="btn small ghost" data-act="prog-rm" data-id="${p.id}">Remove</button></div>
       ${UI.confirm === "rm:" + p.id ? `<div class="panel" style="background:var(--sunken)"><b>Remove “${esc(p.name)}” from ${esc(c.name)}?</b><div class="sub">Its workouts come off their calendar and app. Workouts they already logged stay.</div><div class="row"><button class="btn small danger" data-act="prog-rm-yes" data-id="${p.id}">Remove</button><button class="btn small ghost" data-act="cancel">Cancel</button></div></div>` : ""}`).join("");
   const dup = UI.confirm && UI.confirm.startsWith("dup:") ? db.programs.find((p) => p.id === UI.confirm.slice(4)) : null;
@@ -1820,4 +1820,68 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && $("#mo
 window.addEventListener("hashchange", () => { UI.confirm = null; closeModal(); route(); window.scrollTo(0, 0); });
 
 boot();
+
+/* ---- Every dropdown can be searched: each <select> gets a text box in front of it. Typing filters its options
+   (every word must match), arrows + Enter or a click picks one. The select stays underneath (hidden) and gets the
+   value and a "change" event, so everything that listens to it works as before. ---- */
+(function searchableSelects() {
+  let open = null; // { sel, inp, items, hi }
+  const pop = document.createElement("div"); pop.className = "ss-pop"; pop.setAttribute("role", "listbox"); pop.hidden = true; document.body.appendChild(pop);
+  const label = (sel) => { const o = sel.options[sel.selectedIndex]; return o && o.value !== "" ? o.textContent.trim() : ""; };
+  const holder = (sel) => { const o = sel.options[sel.selectedIndex]; return o && o.value === "" ? o.textContent.trim() : "Type to search"; };
+  function sync(sel) { const inp = sel._ss; if (!inp) return; inp.value = label(sel); inp.placeholder = holder(sel); inp.disabled = sel.disabled; inp.title = sel.title || ""; }
+  function enhance(sel) {
+    if (sel._ss || sel.multiple || sel.dataset.plain != null) return;
+    const inp = document.createElement("input");
+    inp.type = "text"; inp.className = sel.className + " ss-in"; inp.autocomplete = "off"; inp.spellcheck = false;
+    inp.setAttribute("role", "combobox"); inp.setAttribute("aria-expanded", "false"); inp.setAttribute("aria-autocomplete", "list");
+    const al = sel.getAttribute("aria-label"); if (al) inp.setAttribute("aria-label", al);
+    if (sel.getAttribute("style")) inp.setAttribute("style", sel.getAttribute("style"));
+    sel._ss = inp; inp._sel = sel; sel.classList.add("ss-hidden"); sel.tabIndex = -1; sel.setAttribute("aria-hidden", "true");
+    sel.parentNode.insertBefore(inp, sel); sync(sel);
+  }
+  const scan = (root) => { if (root.querySelectorAll) root.querySelectorAll("select").forEach(enhance); };
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.tagName === "SELECT") enhance(n); else scan(n); } }).observe(document.body, { childList: true, subtree: true });
+  scan(document);
+  function show(inp, q) {
+    const sel = inp._sel, words = String(q || "").toLowerCase().split(/\s+/).filter(Boolean), items = []; let html = "";
+    const hit = (o) => !o.disabled && words.every((w) => o.textContent.toLowerCase().includes(w));
+    for (const node of sel.children) {
+      const opts = node.tagName === "OPTGROUP" ? [...node.children].filter(hit) : hit(node) ? [node] : [];
+      if (!opts.length) continue;
+      if (node.tagName === "OPTGROUP") html += `<div class="asg-rh">${esc(node.label)}</div>`;
+      for (const o of opts) { html += `<button type="button" class="asg-ri${o.selected ? " cur" : ""}" data-i="${o.index}" role="option"><span>${esc(o.textContent.trim())}</span></button>`; items.push(o.index); }
+    }
+    pop.innerHTML = html || `<div class="asg-rh">Nothing matches “${esc(q)}”</div>`;
+    const cur = items.indexOf(sel.selectedIndex);
+    open = { sel, inp, items, hi: words.length ? 0 : Math.max(0, cur) }; mark();
+    const r = inp.getBoundingClientRect(), below = innerHeight - r.bottom;
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - Math.max(r.width, 220) - 8)) + "px"; pop.style.minWidth = r.width + "px";
+    if (below < 240 && r.top > below) { pop.style.top = ""; pop.style.bottom = innerHeight - r.top + 4 + "px"; pop.style.maxHeight = Math.min(360, r.top - 12) + "px"; }
+    else { pop.style.bottom = ""; pop.style.top = r.bottom + 4 + "px"; pop.style.maxHeight = Math.min(360, below - 12) + "px"; }
+    pop.hidden = false; inp.setAttribute("aria-expanded", "true");
+  }
+  function mark() { const bs = pop.querySelectorAll(".asg-ri"); bs.forEach((x, k) => x.classList.toggle("hi", k === open.hi)); if (bs[open.hi]) bs[open.hi].scrollIntoView({ block: "nearest" }); }
+  function hide() { if (!open) return; const { sel, inp } = open; open = null; pop.hidden = true; inp.setAttribute("aria-expanded", "false"); if (document.activeElement !== inp) sync(sel); }
+  function pick(i) {
+    const { sel, inp } = open; hide();
+    if (sel.selectedIndex !== i) { sel.selectedIndex = i; sel.dispatchEvent(new Event("input", { bubbles: true })); sel.dispatchEvent(new Event("change", { bubbles: true })); }
+    if (sel.isConnected) { sync(sel); inp.blur(); }
+  }
+  document.addEventListener("focusin", (ev) => { const inp = ev.target; if (inp._sel) { sync(inp._sel); inp.select(); show(inp, ""); } });
+  document.addEventListener("focusout", (ev) => { const inp = ev.target; if (inp._sel) setTimeout(() => { if (document.activeElement !== inp) { if (open && open.inp === inp) hide(); sync(inp._sel); } }, 150); });
+  document.addEventListener("input", (ev) => { if (ev.target._sel) { ev.stopImmediatePropagation(); show(ev.target, ev.target.value); } }, true);
+  document.addEventListener("change", (ev) => { if (ev.target._sel) ev.stopImmediatePropagation(); else if (ev.target._ss) sync(ev.target); }, true); // the text box's own change isn't the select's
+  pop.addEventListener("mousedown", (ev) => ev.preventDefault());
+  pop.addEventListener("click", (ev) => { const b = ev.target.closest(".asg-ri"); if (b && open) pick(+b.dataset.i); });
+  document.addEventListener("keydown", (ev) => {
+    const inp = ev.target; if (!inp._sel) return;
+    if (ev.key === "Escape") { if (open) { ev.stopImmediatePropagation(); ev.preventDefault(); hide(); sync(inp._sel); inp.select(); } return; }
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); if (!open) { show(inp, ""); return; } if (!open.items.length) return; open.hi = (open.hi + (ev.key === "ArrowDown" ? 1 : -1) + open.items.length) % open.items.length; mark(); return; }
+    if (ev.key === "Enter") { ev.preventDefault(); if (open && open.items.length) pick(open.items[open.hi]); }
+    if (ev.key === "Tab" && open) hide();
+  }, true);
+  addEventListener("resize", hide);
+  document.addEventListener("scroll", (ev) => { if (open && !pop.contains(ev.target)) hide(); }, true);
+})();
 })();
