@@ -500,7 +500,7 @@ function renderClient(cid) {
   setNav("clients");
   const c = client(cid), logs = logsOf(cid), tab = UI.clientTab || "calendar";
   const inApp = appProgram(cid), nProg = programsOf(cid).length;
-  const progs = programsOf(cid).map((p) => `<div class="pitem"><div class="grow"><b>${esc(p.name)}</b>${inApp && inApp.id === p.id ? ` <span class="pill good" title="Their app shows one program at a time">In their app</span>` : nProg > 1 ? ` <span class="pill" title="Their app shows one program at a time; this one isn’t it right now">Not in their app now</span>` : ""}<div class="sub">${p.weeks} weeks · ${p.days.length} days/week · ${p.schedule === "dated" ? "on picked dates" : p.schedule === "weekly" ? "scheduled by day" : "any order"} · ${esc(programWeekNow(p) || "")}</div></div>
+  const progs = programsOf(cid).map((p) => `<div class="pitem"><div class="grow"><b>${esc(p.name)}</b>${!P.compile(p).weeks.some((w) => w.days.length) ? ` <span class="pill" title="Nothing scheduled in it, so their app doesn’t list it">Not in their app</span>` : nProg > 1 && inApp && inApp.id === p.id ? ` <span class="pill good" title="Their app lists all their programs; this one opens first">In their app · opens first</span>` : ` <span class="pill good" title="Their app lists all their programs">In their app</span>`}<div class="sub">${p.weeks} weeks · ${p.days.length} days/week · ${p.schedule === "dated" ? "on picked dates" : p.schedule === "weekly" ? "scheduled by day" : "any order"} · ${esc(programWeekNow(p) || "")}</div></div>
       <a class="btn small primary" href="#program-${p.id}" style="text-decoration:none">Edit</a><button class="btn small" data-act="prog-dup" data-id="${p.id}">Copy…</button><button class="btn small ghost" data-act="prog-rm" data-id="${p.id}">Remove</button></div>
       ${UI.confirm === "rm:" + p.id ? `<div class="panel" style="background:var(--sunken)"><b>Remove “${esc(p.name)}” from ${esc(c.name)}?</b><div class="sub">Its workouts come off their calendar and app. Workouts they already logged stay.</div><div class="row"><button class="btn small danger" data-act="prog-rm-yes" data-id="${p.id}">Remove</button><button class="btn small ghost" data-act="cancel">Cancel</button></div></div>` : ""}`).join("");
   const dup = UI.confirm && UI.confirm.startsWith("dup:") ? db.programs.find((p) => p.id === UI.confirm.slice(4)) : null;
@@ -1192,10 +1192,10 @@ function previewApp(cid) {
   const c = client(cid), today = todayISO(), progs = programsOf(cid);
   const pick = appProgram(cid);
   const maxes = {}; for (const [ex, m] of Object.entries(c.maxes || {})) { const o = {}; for (const k of ["rm5", "rm1", "target"]) if (m[k] > 0) o[k] = +m[k]; maxes[ex] = o; }
-  let program = null;
-  if (pick) { const used = new Set(pick.days.flatMap((d) => d.blocks.map((b) => b.ex))); program = { ...clone(pick), _at: undefined, warmupDefault: db.warmupDefault, bands: db.bands, exercises: Object.fromEntries(Object.entries(db.custom).filter(([id]) => used.has(id))), maxes, sample: false, cloud: true }; delete program.clientId; delete program.template; }
+  const asApp = (pr) => { const used = new Set(pr.days.flatMap((d) => d.blocks.map((b) => b.ex))), o = { ...clone(pr), _at: pr._at, warmupDefault: db.warmupDefault, bands: db.bands, exercises: Object.fromEntries(Object.entries(db.custom).filter(([id]) => used.has(id))), maxes, sample: false, cloud: true }; delete o.clientId; delete o.template; return o; };
+  const program = pick ? asApp(pick) : null, programs = progs.map(asApp); // the app lists every program; this one opens first
   const workouts = logsOf(cid).map((l) => { const w = { ...l }; delete w.clientId; return w; });
-  try { localStorage.setItem("ppc1.preview", JSON.stringify({ name: c.name, units: "lb", program, workouts })); } catch { toast("Couldn’t open the preview in this browser."); return; }
+  try { localStorage.setItem("ppc1.preview", JSON.stringify({ name: c.name, units: "lb", program, programs, workouts })); } catch { toast("Couldn’t open the preview in this browser."); return; }
   const win = window.open(new URL("../app/?preview=1#workout", location.href).href, "_blank");
   if (!win) toast("Your browser blocked the new tab. Allow pop-ups for this site and try again.");
   else if (!pick) toast(`${c.name} has no program yet, so their app shows the sample program.`);
