@@ -338,7 +338,47 @@
   // **bold** in coach notes; everything else is escaped.
   const richText = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
 
-  const api = { bandsOf, parseBands, bandText, bandLabel, isDeadlift, groupSets, guessBarbell, DEFAULT_BANDS, pickProgram, textWarmup, dayActive, isOff, WARMUP_DEFAULT, warmupDefaultOf, parseWarmup, warmupPlan, moveKey, movedDate, parsePrescription, parseLoad, prescriptionText, groupText, loadText, formatText, compile, dayDate, mmss, WEEKDAYS, ceilTo, roundStep, est1RM, targetOf, pctOf, richText };
+  /* ---- Putting a program's workouts on a client's calendar (coach "Assign program") ---- */
+  // Spread n workouts a week over sensible weekdays (Mon, Wed, Fri for 3), as 0-6 (Sunday 0).
+  const SPREAD = { 1: [1], 2: [1, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 4, 5], 6: [1, 2, 3, 4, 5, 6], 7: [1, 2, 3, 4, 5, 6, 0] };
+  const spreadWeekdays = (n) => SPREAD[Math.max(1, Math.min(7, n | 0))];
+  // Dates for the chosen workouts. items: [{ k, w, did }] in program order (k = "week:dayId").
+  //  mode "days":    the client's training weekdays (wds); workouts go on them in order, never on other days. With
+  //                  weekBreak, each new program week starts on a new calendar week (Mon-Sun).
+  //  mode "spacing": each program day has a weekday (dayWd[dayId]); program week w lands (w - first week) weeks later,
+  //                  so rest days and skipped weeks stay as written. Shifted by whole weeks so nothing is before start.
+  //  In both, the first workout is on or after start. adj: [{ k, days, after }] nudges one workout (and with after,
+  //  every later one too) by some days, on top of the pattern, so changing the start or pattern keeps them.
+  // Returns the items with date "YYYY-MM-DD" (null when there's no training day to use).
+  function assignDates({ items, start, mode, wds, dayWd, weekBreak = true, adj = [] }) {
+    const DAY = 864e5, t = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)), dow = (ms) => new Date(ms).getUTCDay(), ord = (d) => (d + 6) % 7;
+    const out = (ms) => new Date(ms).toISOString().slice(0, 10);
+    if (!items.length || !/^\d{4}-\d{2}-\d{2}$/.test(start || "")) return items.map((x) => ({ ...x, date: null }));
+    const t0 = t(start), base = [];
+    if (mode === "spacing") {
+      const mon = t0 - ord(dow(t0)) * DAY, w0 = items[0].w;
+      for (const x of items) { const wd = dayWd && dayWd[x.did]; base.push(wd == null ? null : mon + ((x.w - w0) * 7 + ord(wd)) * DAY); }
+      const first = Math.min(...base.filter((x) => x != null)); let shift = 0; while (first + shift < t0) shift += 7 * DAY;
+      for (let i = 0; i < base.length; i++) if (base[i] != null) base[i] += shift;
+    } else {
+      const set = new Set(wds || []); if (!set.size) return items.map((x) => ({ ...x, date: null }));
+      let prev = null, prevW = null;
+      for (const x of items) {
+        let cur = prev == null ? t0 : prev + DAY;
+        if (prev != null && weekBreak && x.w !== prevW) cur = Math.max(cur, prev - ord(dow(prev)) * DAY + 7 * DAY);
+        while (!set.has(dow(cur))) cur += DAY;
+        base.push(cur); prev = cur; prevW = x.w;
+      }
+    }
+    const at = new Map(items.map((x, i) => [x.k, i]));
+    return items.map((x, i) => {
+      if (base[i] == null) return { ...x, date: null };
+      let d = 0; for (const a of adj || []) { const j = at.get(a.k); if (j === i || (a.after && j != null && j < i)) d += a.days | 0; }
+      return { ...x, date: out(base[i] + d * DAY) };
+    });
+  }
+
+  const api = { assignDates, spreadWeekdays, bandsOf, parseBands, bandText, bandLabel, isDeadlift, groupSets, guessBarbell, DEFAULT_BANDS, pickProgram, textWarmup, dayActive, isOff, WARMUP_DEFAULT, warmupDefaultOf, parseWarmup, warmupPlan, moveKey, movedDate, parsePrescription, parseLoad, prescriptionText, groupText, loadText, formatText, compile, dayDate, mmss, WEEKDAYS, ceilTo, roundStep, est1RM, targetOf, pctOf, richText };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PPProgram = api;
 })(typeof window !== "undefined" ? window : globalThis);

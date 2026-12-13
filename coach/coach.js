@@ -515,7 +515,7 @@ function renderClient(cid) {
       ${c.archived ? `<button class="btn small" data-act="client-unarchive" data-c="${cid}">Bring back</button>` : UI.confirm === "archive:" + cid ? `<span class="sub">Archive ${esc(c.name)}? They leave the Clients list; their workouts, programs and maxes are kept.</span><button class="btn small danger" data-act="client-archive-yes" data-c="${cid}">Archive</button><button class="btn small ghost" data-act="cancel">Cancel</button>` : `<button class="btn small ghost" data-act="client-archive" data-c="${cid}">Archive client</button>`}</div>
     ${c.archived ? `<div class="panel" style="background:var(--sunken)">${esc(c.name)} is archived: hidden from the Clients list, everything kept. <b>Bring back</b> puts them back in the list.</div>` : ""}
     <div class="cols">
-      <section class="feed"><div class="row"><button class="btn small primary" data-act="sched-open" data-c="${cid}">+ Add workouts to calendar</button><button class="btn small" data-act="preview-app" data-c="${cid}" title="Open their app as they see it, in a new tab">See their app</button><a class="btn small primary" href="${esc(new URL("../app/?coach=" + cid + "#workout", location.href).href)}" target="_blank" rel="noopener" title="Record this client’s session on your phone; it saves to their account">Coach this session</a><div class="seg" role="tablist"><button role="tab" data-act="ctab" data-t="calendar" aria-selected="${tab === "calendar"}">Calendar</button><button role="tab" data-act="ctab" data-t="feed" aria-selected="${tab === "feed"}">Recent workouts</button>${db.cloud ? `<button role="tab" data-act="ctab" data-t="messages" aria-selected="${tab === "messages"}">Messages${unreadOf(cid) ? `<span class="nbadge">${unreadOf(cid)}</span>` : ""}</button>` : ""}</div></div>
+      <section class="feed"><div class="row"><button class="btn small primary" data-act="sched-open" data-c="${cid}">+ Assign program</button><button class="btn small" data-act="preview-app" data-c="${cid}" title="Open their app as they see it, in a new tab">See their app</button><a class="btn small primary" href="${esc(new URL("../app/?coach=" + cid + "#workout", location.href).href)}" target="_blank" rel="noopener" title="Record this client’s session on your phone; it saves to their account">Coach this session</a><div class="seg" role="tablist"><button role="tab" data-act="ctab" data-t="calendar" aria-selected="${tab === "calendar"}">Calendar</button><button role="tab" data-act="ctab" data-t="feed" aria-selected="${tab === "feed"}">Recent workouts</button>${db.cloud ? `<button role="tab" data-act="ctab" data-t="messages" aria-selected="${tab === "messages"}">Messages${unreadOf(cid) ? `<span class="nbadge">${unreadOf(cid)}</span>` : ""}</button>` : ""}</div></div>
         ${tab === "messages" && db.cloud ? conversationHTML(cid) : tab === "calendar" ? calendarHTML(c) : logs.map((l) => logCardHTML(l)).join("") || `<div class="empty">${db.cloud ? `No workouts logged yet. Every workout ${esc(c.name)} finishes in the app shows up here with their notes.` : `No workouts logged yet. Once accounts are live, every workout ${esc(c.name)} finishes shows up here with their notes. Until then, load the file they send from the app (Profile → Send my workouts to my coach).`}</div>`}</section>
       <aside style="display:flex;flex-direction:column;gap:18px">
         ${maxesCardHTML(c)}
@@ -863,7 +863,7 @@ function renderTemplates() {
   $("#view").innerHTML = `<div class="row"><div class="grow"><div class="eyebrow">Reusable programs you can copy to any client</div><h1>Saved programs</h1></div><label class="btn" style="cursor:pointer">Import programs file<input type="file" id="tplfile" accept=".json,application/json" hidden></label><button class="btn primary" data-act="tpl-new">+ New saved program</button></div>
     <div class="row filters"><input class="in grow" type="search" id="tpl-q" placeholder="Search saved programs" value="${esc(UI.tplQ || "")}" autocomplete="off" aria-label="Search saved programs"><span class="sub" id="tpl-count"></span></div>
     <div class="plist">${t.map((p) => `<div class="pitem panel" data-n="${esc(p.name.toLowerCase())}" style="flex-direction:column;align-items:stretch"><div class="row"><div class="grow"><b>${esc(p.name)}</b><div class="sub">${p.weeks} weeks · ${p.days.length} day${p.days.length === 1 ? "" : "s"}/week</div></div>
-        <a class="btn small" href="#program-${p.id}" style="text-decoration:none">Edit</a><button class="btn small primary" data-act="cp-open" data-src="${p.id}">Copy workouts…</button><button class="btn small" data-act="sched-open" data-src="${p.id}">Add workouts to a client…</button><button class="btn small" data-act="prog-dup" data-id="${p.id}">Copy whole program…</button></div>
+        <a class="btn small" href="#program-${p.id}" style="text-decoration:none">Edit</a><button class="btn small primary" data-act="cp-open" data-src="${p.id}">Copy workouts…</button><button class="btn small" data-act="sched-open" data-src="${p.id}">Assign to a client…</button><button class="btn small" data-act="prog-dup" data-id="${p.id}">Copy whole program…</button></div>
         ${UI.confirm === "dup:" + p.id ? `<div class="panel" style="background:var(--sunken)"><b>Copy all of “${esc(p.name)}” to:</b><select class="in" id="dup-to">${db.clients.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select><div class="row"><button class="btn small primary" data-act="dup-yes" data-id="${p.id}">Make a copy</button><button class="btn small ghost" data-act="cancel">Cancel</button></div><div class="sub">This copies every week and day. To give a client just some workouts, use “Add workouts to a client…”.</div></div>` : ""}</div>`).join("") || `<div class="empty">No saved programs yet.</div>`}</div><div class="empty" id="tpl-none" hidden>No saved programs match “<span></span>”.</div>`;
   filterTemplates();
 }
@@ -988,8 +988,8 @@ function renderProgram(pid) {
 }
 
 /* ---- Exercise picker and settings (modal) ---- */
-function openModal(html) { $("#modal").innerHTML = `<div class="modal-wrap" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`; }
-function closeModal() { $("#modal").innerHTML = ""; UI.picker = null; UI.editing = null; UI.sess = null; }
+function openModal(html, cls) { $("#modal").innerHTML = `<div class="modal-wrap" data-act="modal-bg"><div class="modal${cls ? " " + cls : ""}" role="dialog" aria-modal="true">${html}</div></div>`; }
+function closeModal() { $("#modal").innerHTML = ""; UI.picker = null; UI.editing = null; UI.sess = null; UI.asg = null; }
 function pickerHTML(q) {
   const all = allEx();
   const lo = q.trim().toLowerCase();
@@ -1216,74 +1216,151 @@ function removeSession(drag) {
 /* ---- Add workouts to a client's calendar (pick a program, tick workouts, pick days) ---- */
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const hasWorkout = (p, w, day) => P.dayActive(day, w);
-function schedOpen(cid, srcId) {
-  if (!cid) { if (!db.clients.length) { toast("Add a client first."); return; } cid = db.clients[0].id; }
-  const own = programsOf(cid), tpls = db.programs.filter((p) => p.template);
-  const src = (srcId && prog(srcId)) || own[own.length - 1] || tpls[0]; if (!src) { toast("Make or import a program first."); return; }
-  const wds = [...new Set(src.days.map((d) => d.weekday).filter((x) => x != null))];
-  const n = new Date(); n.setDate(n.getDate() + ((8 - n.getDay()) % 7 || 7)); // next Monday
-  UI.sched = { cid, src: src.id, sel: new Set(), start: iso(n), wds: wds.length ? wds : [1, 3, 5], pick: !!srcId };
-  openModal(`<div id="sched">${schedHTML()}</div>`);
+/* ---- Assign program: pick workouts from a program grid, choose how they fall on the client's calendar, check the whole
+   calendar, then assign. Always makes a new client copy (so a program can be repeated); the source never changes. ---- */
+const nextMonday = () => { const n = new Date(); n.setDate(n.getDate() + ((8 - n.getDay()) % 7 || 7)); return iso(n); };
+const activeKeys = (p) => { const out = []; for (let w = 0; w < p.weeks; w++) for (const d of p.days) if (hasWorkout(p, w, d)) out.push(w + ":" + d.id); return out; };
+function asgDefaults(A, p) {
+  const set = p.days.map((d) => d.weekday).filter((x) => x != null), used = p.days.filter((d) => activeKeys(p).some((k) => k.endsWith(":" + d.id)));
+  const spread = P.spreadWeekdays(used.length || p.days.length);
+  A.wds = set.length ? [...new Set(set)] : spread.slice();
+  A.dayWd = {}; let i = 0; for (const d of p.days) A.dayWd[d.id] = d.weekday != null ? d.weekday : spread[Math.min(i++, spread.length - 1)];
+  A.adj = [];
 }
-function schedPlan() { // the ticked workouts in program order, each on the next training day
-  const S = UI.sched, p = prog(S.src); if (!p) return [];
-  const list = []; for (let w = 0; w < p.weeks; w++) for (const day of p.days) if (S.sel.has(w + ":" + day.id)) list.push({ w, day });
-  if (!S.wds.length || !S.start) return list.map((x) => ({ ...x, date: null }));
-  const d = new Date(S.start + "T12:00:00"); let guard = 0;
-  return list.map((x) => { while (!S.wds.includes(d.getDay()) && guard++ < 1000) d.setDate(d.getDate() + 1); const out = { ...x, date: iso(d) }; d.setDate(d.getDate() + 1); return out; });
+function asgOpen({ cid, src, keys, start } = {}) {
+  const pick = !cid; if (!cid) { if (!db.clients.length) { toast("Add a client first."); return; } cid = db.clients[0].id; }
+  const tpls = db.programs.filter((p) => p.template), own = programsOf(cid);
+  const p = (src && prog(src)) || tpls[0] || own[own.length - 1]; if (!p) { toast("Make or import a program first."); return; }
+  const A = { cid, pick, src: p.id, sel: new Set(keys || []), anchor: null, start: start || nextMonday(), mode: "days", weekBreak: true, cascade: false };
+  asgDefaults(A, p); UI.asg = A;
+  openModal(`<div id="asg">${asgHTML()}</div>`, "xl");
 }
-function schedHTML() {
-  const S = UI.sched, c = client(S.cid), p = prog(S.src), own = programsOf(S.cid), tpls = db.programs.filter((x) => x.template);
-  const opt = (x) => `<option value="${x.id}" ${x.id === S.src ? "selected" : ""}>${esc(x.name)}</option>`;
-  const weeks = []; for (let w = 0; w < p.weeks; w++) { const ds = p.days.filter((day) => hasWorkout(p, w, day)); if (ds.length) weeks.push({ w, ds }); }
-  const plan = schedPlan();
-  return `<div class="row"><h2 class="grow">Add workouts to ${S.pick ? "a client’s" : esc(c.name) + "’s"} calendar</h2><button class="btn small ghost" data-act="modal-close">Close</button></div>
-    <div class="form2">
-      ${S.pick ? `<label class="f" style="grid-column:1/-1">Client<select class="in" id="sc-client">${db.clients.map((x) => `<option value="${x.id}" ${x.id === S.cid ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : ""}
-      <label class="f">From program<select class="in" id="sc-src">${own.length ? `<optgroup label="${esc(c.name)}’s programs">${own.map(opt).join("")}</optgroup>` : ""}${tpls.length ? `<optgroup label="Saved programs">${tpls.map(opt).join("")}</optgroup>` : ""}</select></label>
-      <label class="f">First workout on or after<input class="in" type="date" id="sc-start" value="${S.start}"></label>
+function asgItems() {
+  const A = UI.asg, p = prog(A.src); if (!p) return [];
+  return activeKeys(p).filter((k) => A.sel.has(k)).map((k) => { const [w, did] = k.split(":"); return { k, w: +w, did, day: p.days.find((d) => d.id === did) }; });
+}
+const asgPlan = () => { const A = UI.asg; return P.assignDates({ items: asgItems(), start: A.start, mode: A.mode, wds: A.wds, dayWd: A.dayWd, weekBreak: A.weekBreak, adj: A.adj }); };
+// What's already on the client's calendar, by date (scheduled workouts and logged ones).
+function asgExisting(cid) {
+  const m = {}, add = (d, x) => { (m[d] = m[d] || []).push(x); };
+  for (const s of scheduledFor(cid)) add(s.date, { name: s.day.name, p: s.p.name });
+  for (const l of logsOf(cid)) add(l.date.slice(0, 10), { name: l.name || "Workout", logged: true });
+  return m;
+}
+function asgWarnings(plan, existing) {
+  const today = todayISO(), byDate = {}, out = [];
+  for (const x of plan) if (x.date) (byDate[x.date] = byDate[x.date] || []).push(x);
+  for (const [d, xs] of Object.entries(byDate)) {
+    const ex = existing[d] || [], why = [];
+    if (xs.length > 1) why.push(`${xs.length} new workouts`);
+    if (ex.some((e) => e.logged)) why.push("already trained that day");
+    else if (ex.length) why.push(`already has ${ex.map((e) => e.name).join(", ")}`);
+    if (d < today) why.push("in the past");
+    if (why.length) out.push({ date: d, why: why.join(" · ") });
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+const wdShort = (i) => P.WEEKDAYS[i].slice(0, 3);
+function asgGridHTML(p) {
+  const A = UI.asg, cols = p.days.filter((d) => activeKeys(p).some((k) => k.endsWith(":" + d.id)));
+  const rows = []; for (let w = 0; w < p.weeks; w++) {
+    const ks = cols.filter((d) => hasWorkout(p, w, d)).map((d) => w + ":" + d.id); if (!ks.length) continue;
+    const all = ks.every((k) => A.sel.has(k));
+    rows.push(`<tr><th><button class="asg-wk${all ? " on" : ""}" data-act="asg-week" data-w="${w}" aria-pressed="${all}" title="Select all of week ${w + 1}">Week ${w + 1}</button></th>${cols.map((d) => {
+      const k = w + ":" + d.id; if (!hasWorkout(p, w, d)) return `<td class="asg-off">–</td>`;
+      const names = (d.blocks || []).filter((b) => P.dayActive({ blocks: [b] }, w)).map((b) => exMeta(b.ex).name);
+      return `<td><button class="asg-cell${A.sel.has(k) ? " on" : ""}" data-act="asg-cell" data-k="${k}" role="checkbox" aria-checked="${A.sel.has(k)}" title="${esc(names.join(", "))}"><b>${esc(d.name || "Workout")}</b><span class="sub">${esc(names.slice(0, 2).join(", "))}${names.length > 2 ? ` +${names.length - 2}` : ""}</span></button></td>`;
+    }).join("")}</tr>`);
+  }
+  return `<table><thead><tr><th></th>${cols.map((d) => `<th><button class="asg-col" data-act="asg-col" data-d="${d.id}" title="Select ${esc(d.name)} in every week">${esc(d.name || "Workout")}</button></th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr><td class="empty">This program has no workouts yet.</td></tr>`}</tbody></table>`;
+}
+function asgCalHTML(plan, existing, warn) {
+  const A = UI.asg, dated = plan.filter((x) => x.date); if (!dated.length) return `<div class="empty">Pick workouts on the left${A.mode === "days" && !A.wds.length ? " and at least one training day" : ""} to see them on ${esc(client(A.cid).name)}’s calendar.</div>`;
+  const ds = dated.map((x) => x.date).sort(), first = ds[0], last = ds[ds.length - 1], bad = new Set(warn.map((x) => x.date)), today = todayISO();
+  const train = new Set(A.mode === "days" ? A.wds : []), byDate = {};
+  for (const x of dated) (byDate[x.date] = byDate[x.date] || []).push(x);
+  const months = []; let y = +first.slice(0, 4), m = +first.slice(5, 7) - 1;
+  while (y < +last.slice(0, 4) || (y === +last.slice(0, 4) && m <= +last.slice(5, 7) - 1)) {
+    const f = new Date(y, m, 1), st = new Date(f); st.setDate(1 - ((f.getDay() + 6) % 7)); const cells = [];
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(st); d.setDate(st.getDate() + i); const k = iso(d), inM = d.getMonth() === m; if (i >= 35 && !inM) break;
+      if (!inM) { cells.push(`<div class="acell out"></div>`); continue; }
+      const span = k >= first && k <= last;
+      cells.push(`<div class="acell${span && train.has(d.getDay()) ? " train" : ""}${bad.has(k) ? " warn" : ""}${k === today ? " today" : ""}" data-date="${k}"><span class="an">${d.getDate()}</span>
+        ${(existing[k] || []).map((e) => `<div class="aex${e.logged ? " logged" : ""}" title="${esc(e.p ? e.p + ": " : "")}${esc(e.name)}${e.logged ? " (logged)" : ""}">${esc(e.name)}</div>`).join("")}
+        ${(byDate[k] || []).map((x) => `<div class="aw" draggable="true" data-adrag="${x.k}" title="Drag to another day"><b>W${x.w + 1} · ${esc(x.day.name || "Workout")}</b><span class="anudge"><button data-act="asg-nudge" data-k="${x.k}" data-d="-1" aria-label="W${x.w + 1} ${esc(x.day.name)} a day earlier">‹</button><button data-act="asg-nudge" data-k="${x.k}" data-d="1" aria-label="W${x.w + 1} ${esc(x.day.name)} a day later">›</button></span></div>`).join("")}</div>`);
+    }
+    months.push(`<div class="amonth"><h3>${f.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h3><div class="acal">${["M", "T", "W", "T", "F", "S", "S"].map((x) => `<div class="adow">${x}</div>`).join("")}${cells.join("")}</div></div>`);
+    if (++m > 11) { m = 0; y++; }
+  }
+  return months.join("");
+}
+function asgHTML() {
+  const A = UI.asg, c = client(A.cid), p = prog(A.src), own = programsOf(A.cid), tpls = db.programs.filter((x) => x.template);
+  const plan = asgPlan(), dated = plan.filter((x) => x.date), existing = asgExisting(A.cid), warn = asgWarnings(plan, existing);
+  const opt = (x) => `<option value="${x.id}" ${x.id === A.src ? "selected" : ""}>${esc(x.name)}</option>`;
+  const ds = dated.map((x) => x.date).sort(), n = plan.length, total = activeKeys(p).length;
+  const cols = p.days.filter((d) => activeKeys(p).some((k) => k.endsWith(":" + d.id)));
+  const pattern = A.mode === "days"
+    ? `<div class="asg-wds" role="group" aria-label="Training days">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<button class="btn small${A.wds.includes(i) ? " on" : ""}" data-act="asg-wd" data-i="${i}" aria-pressed="${A.wds.includes(i)}">${wdShort(i)}</button>`).join("")}</div>
+       <label class="asg-chk"><input type="checkbox" id="asg-break" ${A.weekBreak ? "checked" : ""}> Each program week starts a new calendar week</label>`
+    : `<div class="asg-daywd">${cols.map((d) => `<label>${esc(d.name || "Workout")}<select class="in" data-asgwd="${d.id}">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<option value="${i}" ${A.dayWd[d.id] === i ? "selected" : ""}>${wdShort(i)}</option>`).join("")}</select></label>`).join("")}</div>`;
+  const same = (cols.some((d, i) => cols.some((e, j) => j > i && A.dayWd[d.id] === A.dayWd[e.id])));
+  return `<div class="asg-top">
+      <div class="grow"><div class="eyebrow">Assign program</div><h2>${A.pick ? `<select class="in asg-client" id="asg-client" aria-label="Client">${db.clients.map((x) => `<option value="${x.id}" ${x.id === A.cid ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>` : esc(c.name)}</h2></div>
+      <button class="btn small ghost" data-act="modal-close">Close</button></div>
+    <div class="asg-controls">
+      <label class="f">Program<select class="in" id="asg-src">${tpls.length ? `<optgroup label="Saved programs">${tpls.map(opt).join("")}</optgroup>` : ""}${own.length ? `<optgroup label="${esc(c.name)}’s programs">${own.map(opt).join("")}</optgroup>` : ""}</select></label>
+      <label class="f">First workout on or after<input class="in" type="date" id="asg-start" value="${esc(A.start)}"></label>
+      <div class="f"><span>Schedule</span><div class="seg" role="group" aria-label="How to schedule"><button class="btn small${A.mode === "days" ? " on" : ""}" data-act="asg-mode" data-m="days" aria-pressed="${A.mode === "days"}">Client’s training days</button><button class="btn small${A.mode === "spacing" ? " on" : ""}" data-act="asg-mode" data-m="spacing" aria-pressed="${A.mode === "spacing"}">Keep program spacing</button></div></div>
+      <div class="f asg-pattern"><span>${A.mode === "days" ? "Trains on" : "Each program day falls on"}</span>${pattern}</div>
     </div>
-    <div class="fields"><span class="sub">Training days:</span>${[1, 2, 3, 4, 5, 6, 0].map((i) => `<label><input type="checkbox" class="sc-wd" value="${i}" ${S.wds.includes(i) ? "checked" : ""}> ${P.WEEKDAYS[i].slice(0, 3)}</label>`).join("")}</div>
-    <div class="row"><b class="grow">Workouts</b><button class="btn small ghost" data-act="sc-all">${S.sel.size ? "Clear" : "Select all"}</button></div>
-    <div class="sc-list">${weeks.map(({ w, ds }) => `<div class="sc-week"><label class="sc-wh"><input type="checkbox" data-act="sc-week" data-w="${w}" ${ds.every((day) => S.sel.has(w + ":" + day.id)) ? "checked" : ""}> <b>Week ${w + 1}</b></label>
-      ${ds.map((day) => { const k = w + ":" + day.id, pl = plan.find((x) => x.w === w && x.day.id === day.id); return `<label class="sc-day"><input type="checkbox" data-act="sc-day" data-k="${k}" ${S.sel.has(k) ? "checked" : ""}> ${esc(day.name || "Workout")}${pl && pl.date ? ` <span class="sub">→ ${esc(dateLabel(pl.date))}</span>` : ""}</label>`; }).join("")}</div>`).join("") || `<div class="empty">This program has no workouts yet.</div>`}</div>
-    <p class="sub">${p.clientId === S.cid ? `These dates replace the program’s usual schedule; workouts you don’t tick stay off the calendar.` : `A copy of “${esc(p.name)}” is made for ${esc(c.name)}, holding just these workouts. The saved program isn’t changed.`} After adding, drag any workout on the calendar to move it.</p>
-    <div class="row"><button class="btn primary" data-act="sc-add" ${plan.length && plan.every((x) => x.date) ? "" : "disabled"}>Add ${plan.length || ""} workout${plan.length === 1 ? "" : "s"} to the calendar</button></div>`;
+    <p class="sub asg-help">${A.mode === "days" ? "Workouts go on these days in program order, so rest days come from the gaps between them. Weeks you don’t pick are skipped." : `Program week 1 starts the week of the first workout; later weeks keep their place, so weeks you don’t pick stay as gaps.${same ? " <b>Two days share a weekday.</b>" : ""}`}</p>
+    <div class="asg-body">
+      <div class="asg-left"><div class="row"><b class="grow">${n} of ${total} workouts</b><button class="btn small" data-act="asg-all">All</button><button class="btn small ghost" data-act="asg-none" ${n ? "" : "disabled"}>Clear</button></div>
+        <p class="sub">Click workouts, a week, or a day name. Shift-click selects a range.</p>
+        <div class="asg-grid">${asgGridHTML(p)}</div></div>
+      <div class="asg-right"><div class="row"><b class="grow">${esc(c.name)}’s calendar</b><span class="sub"><span class="aw key">New</span> <span class="aex key">Already there</span></span></div>
+        <div class="row asg-adj"><label class="asg-chk"><input type="checkbox" id="asg-cascade" ${A.cascade ? "checked" : ""}> Moving one moves all later ones too</label>${A.adj.length ? `<span class="grow"></span><span class="sub">${A.adj.length} change${A.adj.length === 1 ? "" : "s"} by hand</span><button class="btn small ghost" data-act="asg-reset">Undo changes</button>` : ""}</div>
+        <div class="asg-cal">${asgCalHTML(plan, existing, warn)}</div></div>
+    </div>
+    <div class="asg-foot">
+      <div class="grow">${dated.length ? `<b>${dated.length} workout${dated.length === 1 ? "" : "s"}</b> · ${esc(dateLabel(ds[0]))} – ${esc(dateLabel(ds[ds.length - 1]))}` : `<b>Nothing picked yet</b>`}
+        ${warn.length ? `<details class="asg-warn"><summary>⚠ ${warn.length} day${warn.length === 1 ? "" : "s"} to check</summary>${warn.map((x) => `<div>${esc(dateLabel(x.date))}: ${esc(x.why)}</div>`).join("")}</details>` : ""}
+        <div class="sub">Makes a new copy of “${esc(p.name)}” for ${esc(c.name)} with every prescription and note. “${esc(p.name)}” itself doesn’t change.</div></div>
+      <button class="btn primary" data-act="asg-yes" ${dated.length && dated.length === n ? "" : "disabled"}>Assign ${dated.length || ""} workout${dated.length === 1 ? "" : "s"}</button>
+    </div>`;
+}
+function asgRedraw() { const el = $("#asg"); if (el) keepScroll(() => { el.innerHTML = asgHTML(); }); }
+let asgUndoId = null;
+function asgApply() {
+  const A = UI.asg, src = prog(A.src), plan = asgPlan(); if (!src || !plan.length || plan.some((x) => !x.date)) return;
+  const t = clone(src); delete t._at; t.id = pid(); t.clientId = A.cid; t.template = false; t.from = src.template ? src.id : src.from || src.id; t.coach = me().name;
+  const names = new Set(programsOf(A.cid).map((x) => x.name)); let nm = src.name, i = 2; while (names.has(nm)) nm = `${src.name} (${i++})`; t.name = nm;
+  t.schedule = "dated"; t.moves = Object.fromEntries(plan.map((x) => [x.k, x.date])); fixDatedStart(t);
+  db.programs.push(t); save(); asgUndoId = t.id;
+  closeModal(); UI.asg = null; UI.clientTab = "calendar"; UI.calMonth = t.startDate.slice(0, 7);
+  if (location.hash !== "#client-" + A.cid) location.hash = "#client-" + A.cid; else route();
+  toast(`Assigned ${plan.length} workout${plan.length === 1 ? "" : "s"} to ${client(A.cid).name} as “${nm}”.`, { act: "asg-undo", label: "Undo" });
+}
+function asgSelect(k, shift) {
+  const A = UI.asg, all = activeKeys(prog(A.src));
+  if (shift && A.anchor && all.includes(A.anchor)) { const [i, j] = [all.indexOf(A.anchor), all.indexOf(k)].sort((a, b) => a - b), on = A.sel.has(A.anchor); for (const x of all.slice(i, j + 1)) on ? A.sel.add(x) : A.sel.delete(x); }
+  else if (A.sel.has(k)) A.sel.delete(k); else A.sel.add(k);
+  A.anchor = k;
+}
+function asgToggle(keys) { const A = UI.asg, on = !keys.every((k) => A.sel.has(k)); for (const k of keys) on ? A.sel.add(k) : A.sel.delete(k); }
+function asgNudge(k, days) {
+  const A = UI.asg, last = A.adj[A.adj.length - 1];
+  if (last && last.k === k && last.after === A.cascade) { last.days += days; if (!last.days) A.adj.pop(); } else A.adj.push({ k, days, after: A.cascade });
 }
 // QA-027 interim fix: redrawing the list kept jumping it back to the top. Scroll positions are kept now.
 function keepScroll(fn) {
-  const boxes = [...document.querySelectorAll(".modal, .sc-list, .cp-grid")].map((el) => [el.className, el.scrollTop, el.scrollLeft]), y = window.scrollY;
+  const boxes = [...document.querySelectorAll(".modal, .cp-grid, .asg-grid, .asg-cal")].map((el) => [el.className, el.scrollTop, el.scrollLeft]), y = window.scrollY;
   fn();
   for (const [cls, top, left] of boxes) { const el = document.querySelector("." + cls.split(" ")[0]); if (el) { el.scrollTop = top; el.scrollLeft = left; } }
   window.scrollTo(window.scrollX, y);
 }
-function schedRedraw() { const el = $("#sched"); if (el) keepScroll(() => { el.innerHTML = schedHTML(); }); }
-function schedApply() {
-  const S = UI.sched, src = prog(S.src), plan = schedPlan(); if (!src || !plan.length) return;
-  placeWorkouts(S.cid, src, plan, S.sel);
-  closeModal(); UI.sched = null; UI.clientTab = "calendar"; UI.calMonth = plan[0].date.slice(0, 7);
-  if (location.hash !== "#client-" + S.cid) location.hash = "#client-" + S.cid; else route();
-  toast(`Added ${plan.length} workout${plan.length === 1 ? "" : "s"} to ${client(S.cid).name}’s calendar.`);
-}
-// Put workouts of a program on a client's calendar on given dates ({w, day, date} each). From a saved program, they go into
-// the client's own copy of it (made if needed). The original program is never changed. If a workout is already on their
-// calendar from that copy, a fresh copy is made so nothing already scheduled moves.
-function placeWorkouts(cid, src, plan, sel) {
-  let t = src.clientId === cid ? src : db.programs.find((x) => x.clientId === cid && x.from === src.id && x.schedule === "dated" && !plan.some((p) => (x.moves || {})[p.w + ":" + p.day.id]));
-  if (!t) { t = clone(src); t.id = pid(); t.clientId = cid; t.template = false; t.from = src.id; t.coach = me().name; t.moves = {}; t.schedule = "dated"; db.programs.push(t); }
-  else {
-    undoSnap = clone(t);
-    if (t.schedule !== "dated") { // keep the dates its workouts already had, then switch to picked dates
-      const m = {}, cp = P.compile(t); cp.weeks.forEach((wk, w) => wk.days.forEach((day) => { if (day.date) m[w + ":" + day.id] = day.date; }));
-      t.moves = m; t.schedule = "dated";
-      if (t === src && sel) for (const k of Object.keys(t.moves)) if (!sel.has(k)) delete t.moves[k]; // unticked come off
-    }
-  }
-  t.moves = t.moves || {}; for (const x of plan) t.moves[x.w + ":" + x.day.id] = x.date;
-  fixDatedStart(t); save();
-  return t;
-}
-
 /* ---- QA-027: copy workouts from a saved program, paste them on a client's calendar, move several at once ---- */
 // The copied workouts (program + "week:day" keys in program order) stay until something else is copied, even across pages.
 const CLIP_KEY = "ppc.clip";
@@ -1305,41 +1382,7 @@ function copyHTML() {
 }
 function copyRedraw() { const el = $("#copy"); if (el) keepScroll(() => { el.innerHTML = copyHTML(); }); }
 const orderedKeys = (p, sel) => { const out = []; for (let w = 0; w < p.weeks; w++) for (const d of p.days) if (sel.has(w + ":" + d.id)) out.push(w + ":" + d.id); return out; };
-// Where each copied workout lands relative to the first: the program's own spacing (its weekdays, week by week); without
-// weekdays, one a day in order.
-function naturalOffsets(p, keys) {
-  const byKey = {};
-  if (p.days.some((d) => d.weekday != null)) {
-    const cp = P.compile({ ...p, schedule: "weekly", startDate: "2024-01-01", moves: {} });
-    cp.weeks.forEach((wk, w) => wk.days.forEach((d) => { if (d.date) byKey[w + ":" + d.id] = d.date; }));
-  }
-  if (keys.every((k) => byKey[k])) { const t0 = Date.parse(byKey[keys[0]] + "T12:00:00"); return keys.map((k) => Math.round((Date.parse(byKey[k] + "T12:00:00") - t0) / 864e5)); }
-  return keys.map((_, i) => i);
-}
 const addDays = (isoDate, n) => { const d = new Date(isoDate + "T12:00:00"); d.setDate(d.getDate() + n); return iso(d); };
-function pasteOpen(cid, date) {
-  const clip = getClip(); if (!clip) { toast("Copy some workouts from a saved program first."); return; }
-  const p = prog(clip.src), keys = clip.keys.filter((k) => { const [w, did] = k.split(":"); return p.days.some((d) => d.id === did) && +w < p.weeks; });
-  const off = naturalOffsets(p, keys);
-  UI.paste = { cid, src: clip.src, rows: keys.map((k, i) => ({ k, date: addDays(date, off[i]) })) };
-  openModal(`<div id="paste">${pasteHTML()}</div>`);
-}
-function pasteHTML() {
-  const X = UI.paste, p = prog(X.src), c = client(X.cid);
-  const label = (k) => { const [w, did] = k.split(":"), d = p.days.find((x) => x.id === did); return `Week ${+w + 1} · ${esc(d ? d.name : "?")}`; };
-  return `<div class="row"><div class="grow"><div class="eyebrow">Paste ${X.rows.length} workout${X.rows.length === 1 ? "" : "s"} from “${esc(p.name)}”</div><h2>Onto ${esc(c.name)}’s calendar</h2></div><button class="btn small ghost" data-act="modal-close">Cancel</button></div>
-    <p class="sub">Check the dates, change any of them, then confirm. The spacing follows the program; moving the first date moves them all.</p>
-    <div class="pv-list">${X.rows.map((r, i) => `<div class="pv-row"><span class="grow">${label(r.k)}</span><input class="in" type="date" data-pv="${i}" value="${r.date}" aria-label="${label(r.k)} date"><span class="sub">${esc(dateLabel(r.date + "T12:00:00"))}</span></div>`).join("")}</div>
-    <div class="row"><span class="grow"></span><button class="btn primary" data-act="paste-yes">Paste ${X.rows.length} workout${X.rows.length === 1 ? "" : "s"}</button></div>`;
-}
-function pasteApply() {
-  const X = UI.paste, p = prog(X.src); if (!p) return;
-  const plan = X.rows.map((r) => { const [w, did] = r.k.split(":"); return { w: +w, day: p.days.find((d) => d.id === did), date: r.date }; }).filter((x) => x.day && /^\d{4}-\d{2}-\d{2}$/.test(x.date));
-  if (!plan.length) return;
-  placeWorkouts(X.cid, p, plan, null);
-  closeModal(); UI.paste = null; UI.calMonth = plan[0].date.slice(0, 7); route();
-  toast(`Pasted ${plan.length} workout${plan.length === 1 ? "" : "s"} onto ${client(X.cid).name}’s calendar.`);
-}
 // Move: select scheduled (not yet logged) workouts on the calendar and shift them together, keeping their spacing.
 function moveOpen(cid) {
   const keys = [...(UI.calSel || [])], sched = scheduledFor(cid), rows = keys.map((k) => { const [pid, ws, did] = k.split("|"), s = sched.find((x) => x.p.id === pid && x.w === +ws && x.day.id === did); return s ? { k, from: s.date, name: `${s.day.name} · week ${s.w + 1}` } : null; }).filter(Boolean).sort((a, b) => (a.from < b.from ? -1 : 1));
@@ -1372,12 +1415,6 @@ function moveApply() {
   toast(`Moved ${M.rows.length} workout${M.rows.length === 1 ? "" : "s"}.`, { act: "undo-many", label: "Undo" });
 }
 document.addEventListener("input", (ev) => {
-  if (ev.target.dataset && ev.target.dataset.pv != null && UI.paste) { // one pasted date: changing the first shifts the rest with it
-    const i = +ev.target.dataset.pv, v = ev.target.value; if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
-    if (i === 0) { const d = Math.round((Date.parse(v + "T12:00:00") - Date.parse(UI.paste.rows[0].date + "T12:00:00")) / 864e5); UI.paste.rows.forEach((r) => { r.date = addDays(r.date, d); }); }
-    else UI.paste.rows[i].date = v;
-    const el = $("#paste"); if (el) keepScroll(() => { el.innerHTML = pasteHTML(); }); return;
-  }
   if (ev.target.id === "mv-start" && UI.move && /^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)) { UI.move.start = ev.target.value; const el = $("#mvm"); if (el) keepScroll(() => { el.innerHTML = moveHTML(); }); return; }
 });
 document.addEventListener("input", (ev) => {
@@ -1396,10 +1433,18 @@ document.addEventListener("dragend", () => { dragKey = null; document.querySelec
 document.addEventListener("dragover", (ev) => { if (!dragKey) return; const cell = ev.target.closest && ev.target.closest(".cday[data-date]"); if (!cell) return; ev.preventDefault(); ev.dataTransfer.dropEffect = "move";
   document.querySelectorAll(".drop-on").forEach((x) => x !== cell && x.classList.remove("drop-on")); cell.classList.add("drop-on"); });
 document.addEventListener("drop", (ev) => { if (!dragKey) return; const cell = ev.target.closest && ev.target.closest(".cday[data-date]"); if (!cell) return; ev.preventDefault(); const k = dragKey; dragKey = null; moveSession(k, cell.dataset.date); });
+// Assign workspace: drag a new workout to another day in the preview (only that one moves, or all later ones too).
+let asgDrag = null;
+document.addEventListener("dragstart", (ev) => { const el = ev.target.closest && ev.target.closest("[data-adrag]"); if (!el || !UI.asg) return; asgDrag = { k: el.dataset.adrag, from: el.closest(".acell").dataset.date }; try { ev.dataTransfer.setData("text/plain", asgDrag.k); } catch {} ev.dataTransfer.effectAllowed = "move"; });
+document.addEventListener("dragover", (ev) => { if (!asgDrag) return; const cell = ev.target.closest && ev.target.closest(".acell[data-date]"); if (!cell) return; ev.preventDefault();
+  document.querySelectorAll(".acell.drop-on").forEach((x) => x !== cell && x.classList.remove("drop-on")); cell.classList.add("drop-on"); });
+document.addEventListener("drop", (ev) => { if (!asgDrag) return; const cell = ev.target.closest && ev.target.closest(".acell[data-date]"); const d = asgDrag; asgDrag = null; if (!cell || !UI.asg) return; ev.preventDefault();
+  const n = Math.round((Date.parse(cell.dataset.date + "T12:00:00Z") - Date.parse(d.from + "T12:00:00Z")) / 864e5); if (n) { asgNudge(d.k, n); asgRedraw(); } });
+document.addEventListener("dragend", () => { asgDrag = null; document.querySelectorAll(".acell.drop-on").forEach((x) => x.classList.remove("drop-on")); });
 document.addEventListener("click", (ev) => {
   const t = ev.target.closest("[data-act]"); if (!t) return;
   const a = t.dataset.act;
-  if (a === "modal-bg" && ev.target !== t) return;
+  if (a === "modal-bg" && (ev.target !== t || UI.asg)) return; // the assign workspace only closes with its Close button or Esc
   const p = cur() ? prog(cur()) : null, day = p ? p.days[UI.day] : null;
   switch (a) {
     case "cal-view": try { localStorage.setItem("ppc.calView", t.dataset.v); } catch {} route(); break;
@@ -1436,11 +1481,18 @@ document.addEventListener("click", (ev) => {
       const c = client(t.dataset.c); c.archived = a === "client-archive-yes"; UI.confirm = null; save();
       if (c.archived) { UI.showArchived = false; location.hash = "#clients"; toast(`${c.name} archived. Find them under Archived on the Clients page.`); } else { UI.showArchived = false; route(); toast(`${c.name} is back in the Clients list.`); }
       break; }
-    case "sched-open": schedOpen(t.dataset.c, t.dataset.src); break;
-    case "sc-day": { const k = t.dataset.k; if (t.checked) UI.sched.sel.add(k); else UI.sched.sel.delete(k); schedRedraw(); break; }
-    case "sc-week": { const w = +t.dataset.w, p2 = prog(UI.sched.src); for (const day of p2.days) if (hasWorkout(p2, w, day)) { const k = w + ":" + day.id; if (t.checked) UI.sched.sel.add(k); else UI.sched.sel.delete(k); } schedRedraw(); break; }
-    case "sc-all": { const p2 = prog(UI.sched.src); if (UI.sched.sel.size) UI.sched.sel.clear(); else for (let w = 0; w < p2.weeks; w++) for (const day of p2.days) if (hasWorkout(p2, w, day)) UI.sched.sel.add(w + ":" + day.id); schedRedraw(); break; }
-    case "sc-add": schedApply(); break;
+    case "sched-open": asgOpen({ cid: t.dataset.c, src: t.dataset.src }); break;
+    case "asg-cell": asgSelect(t.dataset.k, ev.shiftKey); asgRedraw(); break;
+    case "asg-week": { const p2 = prog(UI.asg.src); asgToggle(activeKeys(p2).filter((k) => k.split(":")[0] === t.dataset.w)); asgRedraw(); break; }
+    case "asg-col": { const p2 = prog(UI.asg.src); asgToggle(activeKeys(p2).filter((k) => k.split(":")[1] === t.dataset.d)); asgRedraw(); break; }
+    case "asg-all": activeKeys(prog(UI.asg.src)).forEach((k) => UI.asg.sel.add(k)); asgRedraw(); break;
+    case "asg-none": UI.asg.sel.clear(); asgRedraw(); break;
+    case "asg-mode": UI.asg.mode = t.dataset.m; asgRedraw(); break;
+    case "asg-wd": { const i = +t.dataset.i, w = UI.asg.wds; UI.asg.wds = w.includes(i) ? w.filter((x) => x !== i) : [...w, i]; asgRedraw(); break; }
+    case "asg-nudge": asgNudge(t.dataset.k, +t.dataset.d); asgRedraw(); break;
+    case "asg-reset": UI.asg.adj = []; asgRedraw(); break;
+    case "asg-yes": asgApply(); break;
+    case "asg-undo": { const i = db.programs.findIndex((x) => x.id === asgUndoId); if (i >= 0) { db.programs.splice(i, 1); save(); route(); } asgUndoId = null; $("#toast").hidden = true; break; }
     case "cp-open": copyOpen(t.dataset.src); break;
     case "cp-day": { const k = t.dataset.k; if (t.checked) UI.copy.sel.add(k); else UI.copy.sel.delete(k); copyRedraw(); break; }
     case "cp-week": { const w = +t.dataset.w, p2 = prog(UI.copy.src); for (const d of p2.days) if (hasWorkout(p2, w, d)) { const k = w + ":" + d.id; if (t.checked) UI.copy.sel.add(k); else UI.copy.sel.delete(k); } copyRedraw(); break; }
@@ -1448,8 +1500,7 @@ document.addEventListener("click", (ev) => {
     case "cp-copy": { const p2 = prog(UI.copy.src), keys = orderedKeys(p2, UI.copy.sel); setClip({ src: p2.id, keys }); closeModal(); UI.copy = null;
       toast(`Copied ${keys.length} workout${keys.length === 1 ? "" : "s"} from “${p2.name}”. Open a client’s calendar and press Paste on the day the first one should go.`); if (/^#client-/.test(location.hash)) route(); break; }
     case "clip-clear": setClip(null); route(); break;
-    case "cal-paste": pasteOpen(t.dataset.c, t.dataset.d); break;
-    case "paste-yes": pasteApply(); break;
+    case "cal-paste": { const clip = getClip(); if (!clip) { toast("Copy some workouts from a saved program first."); break; } asgOpen({ cid: t.dataset.c, src: clip.src, keys: clip.keys, start: t.dataset.d }); break; }
     case "cal-select": UI.calSelMode = !UI.calSelMode; UI.calSel = new Set(); keepScroll(() => route()); break;
     case "cal-sel": { ev.preventDefault(); const k = t.dataset.k; UI.calSel = UI.calSel || new Set(); if (UI.calSel.has(k)) UI.calSel.delete(k); else UI.calSel.add(k); keepScroll(() => route()); break; }
     case "move-open": moveOpen(t.dataset.c); break;
@@ -1619,7 +1670,12 @@ document.addEventListener("input", (ev) => {
 document.addEventListener("change", (ev) => {
   const t = ev.target, p = cur() ? prog(cur()) : null;
   if (t.id === "me") { if (db.cloud) return; db.me = t.value; save(); route(); return; }
-  if (t.id === "sc-src" && UI.sched) { UI.sched.src = t.value; UI.sched.sel = new Set(); const p2 = prog(t.value), wds = [...new Set(p2.days.map((d) => d.weekday).filter((x) => x != null))]; if (wds.length) UI.sched.wds = wds; schedRedraw(); return; }
+  if (UI.asg && t.id === "asg-src") { UI.asg.src = t.value; UI.asg.sel = new Set(); UI.asg.anchor = null; asgDefaults(UI.asg, prog(t.value)); asgRedraw(); return; }
+  if (UI.asg && t.id === "asg-client") { UI.asg.cid = t.value; asgRedraw(); return; }
+  if (UI.asg && t.id === "asg-start") { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { UI.asg.start = t.value; asgRedraw(); } return; }
+  if (UI.asg && t.id === "asg-break") { UI.asg.weekBreak = t.checked; asgRedraw(); return; }
+  if (UI.asg && t.id === "asg-cascade") { UI.asg.cascade = t.checked; return; }
+  if (UI.asg && t.dataset.asgwd) { UI.asg.dayWd[t.dataset.asgwd] = +t.value; asgRedraw(); return; }
   if (t.classList && t.classList.contains("ss-in") && UI.sess) { sessSaveSets(+t.closest(".ssr").dataset.row); return; }
   if (t.classList && t.classList.contains("wu-in") && UI.sess) { const bi = +t.closest(".ssr").dataset.row; sessSaveWu(bi, wuToLine(bi)); return; }
   if (t.classList && t.classList.contains("wu-on") && UI.sess) { const bi = +t.dataset.row, { b } = sessBlock(bi);
@@ -1627,9 +1683,6 @@ document.addEventListener("change", (ev) => {
       const ws = [...document.querySelectorAll(`.ssr.ed[data-row="${bi}"] [data-ss="w"]`)].map((x) => +x.value || 0), top = Math.max(0, ...ws), c2 = client(sessBlock(bi).p2.clientId), m = c2 && c2.maxes[b.ex] ? P.targetOf(c2.maxes[b.ex], UNITS) : 0;
       const plan = top ? P.warmupPlan({ work: top, bar: BAR, max: m, step: 5, def: db.warmupDefault, lift: exMeta(b.ex).name }) : [];
       sessSaveWu(bi, plan.length ? plan.map((x) => `${x.w}x${x.r}`).join(", ") : `${BAR}x5`); } return; }
-  if (t.id === "sc-client" && UI.sched) { UI.sched.cid = t.value; schedRedraw(); return; }
-  if (t.id === "sc-start" && UI.sched) { UI.sched.start = t.value; schedRedraw(); return; }
-  if (t.classList && t.classList.contains("sc-wd") && UI.sched) { UI.sched.wds = [...document.querySelectorAll(".sc-wd:checked")].map((x) => +x.value); schedRedraw(); return; }
   if (t.id === "ex-f") { UI.exF = t.value; $("#ex-list").innerHTML = exListHTML(); return; }
   if (t.id === "bands") { const list = [...new Set(t.value.split(/[,\n]+/).map((x) => x.trim()).filter(Boolean).map((x) => x.replace(/\b\w/g, (ch) => ch.toUpperCase())))]; if (!list.length) { toast("List at least one band."); route(); return; } db.bands = list; save(); route(); toast("Band colours saved. Clients get them with their program."); return; }
   if (["wu-reps", "wu-at", "wu-heavy"].includes(t.id)) {
