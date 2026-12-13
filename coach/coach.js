@@ -521,7 +521,7 @@ function renderClient(cid) {
         ${maxesCardHTML(c)}
         <section class="panel"><h2>Programs</h2><div class="plist">${progs || `<div class="empty">No program yet.</div>`}</div>
           ${dup ? `<div class="panel" style="background:var(--sunken)"><b>Copy “${esc(dup.name)}” to:</b><select class="in" id="dup-to">${db.clients.map((x) => `<option value="${x.id}" ${x.id === cid ? "selected" : ""}>${esc(x.name)}</option>`).join("")}<option value="__tpl">Saved programs (template)</option></select><div class="row"><button class="btn small primary" data-act="dup-yes" data-id="${dup.id}">Make a copy</button><button class="btn small ghost" data-act="cancel">Cancel</button></div></div>` : ""}
-          <div class="row"><button class="btn" data-act="prog-new" data-c="${cid}">+ New program</button>${tpls.length ? `<select class="in" id="from-tpl" data-c="${cid}"><option value="">Start from a saved program…</option>${tpls.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select>` : ""}</div></section>
+          <div class="row"><button class="btn" data-act="prog-new" data-c="${cid}">+ New program</button>${tpls.length ? `<div class="asg-prog grow"><input class="in" id="tpl-q" data-c="${cid}" type="search" autocomplete="off" spellcheck="false" placeholder="Start from a saved program… type to search" aria-label="Start from a saved program" role="combobox" aria-expanded="false"><div class="asg-res" role="listbox" hidden></div></div>` : ""}</div></section>
         <section class="panel"><h2>Coach notes</h2><textarea class="in" id="cnotes" data-c="${cid}" rows="5" placeholder="Injuries, goals, anything other coaches should know. Clients don’t see this.">${esc(c.notes || "")}</textarea></section>
       </aside>
     </div>`;
@@ -1330,27 +1330,36 @@ function asgHTML() {
       <button class="btn primary" data-act="asg-yes" ${dated.length && dated.length === n ? "" : "disabled"}>Assign ${dated.length || ""} workout${dated.length === 1 ? "" : "s"}</button>
     </div>`;
 }
-// Program search: every typed word must be in the name. Saved programs first, then this client's own.
-function asgResults(q) {
-  const A = UI.asg, c = client(A.cid), words = String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = (x) => words.every((w) => (x.name || "").toLowerCase().includes(w));
-  const groups = [["Saved programs", db.programs.filter((x) => x.template && hit(x))], [`${c.name}’s programs`, programsOf(A.cid).filter(hit)]].filter((g) => g[1].length);
-  A.hits = groups.flatMap((g) => g[1].map((x) => x.id)); A.hi = 0;
-  return groups.map(([h, xs]) => `<div class="asg-rh">${esc(h)}</div>${xs.map((x) => `<button type="button" class="asg-ri${x.id === A.hits[0] ? " hi" : ""}" data-act="asg-pick" data-id="${x.id}" role="option"><b>${esc(x.name)}</b><span class="sub">${x.weeks} wk · ${x.days.length} day${x.days.length === 1 ? "" : "s"}</span></button>`).join("")}`).join("") || `<div class="asg-rh">No program matches “${esc(q)}”</div>`;
+// Program search boxes (type to find a program): every typed word must be in the name. Each box is set up here by its
+// input's id: the groups it lists, the name shown when it isn't being typed in, and what picking one does.
+const PS = {
+  "asg-q": { groups: () => [["Saved programs", db.programs.filter((x) => x.template)], [`${client(UI.asg.cid).name}’s programs`, programsOf(UI.asg.cid)]], current: () => (prog(UI.asg.src) || {}).name || "", pick: (id) => asgPick(id), on: () => !!UI.asg },
+  "tpl-q": { groups: () => [["Saved programs", db.programs.filter((x) => x.template)]], current: () => "", on: () => true,
+    pick: (id, el) => { const src = prog(id), cid = el.dataset.c; if (!src || !cid) return; const np = clone(src); np.id = pid(); np.clientId = cid; np.template = false; np.coach = me().name; delete np._at; db.programs.push(np); save(); UI.day = 0; location.hash = "#program-" + np.id; toast("Copied. Set the start date and adjust anything for this client."); } },
+};
+const psState = {};
+function psResults(qid, q) {
+  const words = String(q || "").toLowerCase().split(/\s+/).filter(Boolean), hit = (x) => words.every((w) => (x.name || "").toLowerCase().includes(w));
+  const groups = PS[qid].groups().map(([h, xs]) => [h, xs.filter(hit)]).filter((g) => g[1].length);
+  const ids = groups.flatMap((g) => g[1].map((x) => x.id)); psState[qid] = { hi: 0 };
+  return groups.map(([h, xs]) => `<div class="asg-rh">${esc(h)}</div>${xs.map((x) => `<button type="button" class="asg-ri${x.id === ids[0] ? " hi" : ""}" data-act="ps-pick" data-q="${qid}" data-id="${x.id}" role="option"><b>${esc(x.name)}</b><span class="sub">${x.weeks} wk · ${x.days.length} day${x.days.length === 1 ? "" : "s"}</span></button>`).join("")}`).join("") || `<div class="asg-rh">No program matches “${esc(q)}”</div>`;
 }
-function asgShowResults(q) { const r = $("#asg-res"), i = $("#asg-q"); if (!r) return; r.innerHTML = asgResults(q); r.hidden = false; i.setAttribute("aria-expanded", "true"); }
-function asgHideResults() { const r = $("#asg-res"), i = $("#asg-q"); if (r) r.hidden = true; if (i) { i.setAttribute("aria-expanded", "false"); const p = prog(UI.asg && UI.asg.src); if (p && document.activeElement !== i) i.value = p.name; } }
-function asgPick(id) { const A = UI.asg; if (!prog(id)) return; if (id !== A.src) { A.src = id; A.sel = new Set(); A.anchor = null; asgDefaults(A, prog(id)); } asgRedraw(); }
-document.addEventListener("focusin", (ev) => { if (ev.target.id === "asg-q" && UI.asg) { ev.target.select(); asgShowResults(""); } });
-document.addEventListener("focusout", (ev) => { if (ev.target.id === "asg-q") setTimeout(() => { if (document.activeElement && document.activeElement.id === "asg-q") return; asgHideResults(); }, 150); });
-document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest("#asg-res")) ev.preventDefault(); }); // keep the search box focused while picking
+const psRes = (i) => i && i.parentElement.querySelector(".asg-res");
+function psShow(i) { const r = psRes(i); if (!r) return; r.innerHTML = psResults(i.id, i.value === PS[i.id].current() ? "" : i.value); r.hidden = false; i.setAttribute("aria-expanded", "true"); }
+function psHide(i) { const r = psRes(i); if (r) r.hidden = true; if (i) { i.setAttribute("aria-expanded", "false"); if (document.activeElement !== i) i.value = PS[i.id].current(); } }
+const psBox = (t) => t && t.id && PS[t.id] && PS[t.id].on() ? t : null;
+document.addEventListener("focusin", (ev) => { const i = psBox(ev.target); if (i) { i.select(); psShow(i); } });
+document.addEventListener("focusout", (ev) => { const i = psBox(ev.target); if (i) setTimeout(() => { if (document.activeElement !== i) psHide(i); }, 150); });
+document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest(".asg-res")) ev.preventDefault(); }); // keep the search box focused while picking
+document.addEventListener("input", (ev) => { const i = psBox(ev.target); if (i) psShow(i); });
 document.addEventListener("keydown", (ev) => {
-  if (ev.target.id !== "asg-q" || !UI.asg) return;
-  const A = UI.asg, r = $("#asg-res"), items = r ? [...r.querySelectorAll(".asg-ri")] : [];
-  if (ev.key === "Escape") { ev.stopImmediatePropagation(); ev.preventDefault(); ev.target.value = (prog(A.src) || {}).name || ""; ev.target.blur(); asgHideResults(); return; }
-  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); if (r.hidden) asgShowResults(ev.target.value); if (!items.length) return; A.hi = (A.hi + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; items.forEach((x, i) => x.classList.toggle("hi", i === A.hi)); items[A.hi].scrollIntoView({ block: "nearest" }); return; }
-  if (ev.key === "Enter") { ev.preventDefault(); const id = items[A.hi] && items[A.hi].dataset.id; if (id) asgPick(id); }
+  const i = psBox(ev.target); if (!i) return;
+  const r = psRes(i), items = r ? [...r.querySelectorAll(".asg-ri")] : [], st = psState[i.id] || (psState[i.id] = { hi: 0 });
+  if (ev.key === "Escape") { ev.stopImmediatePropagation(); ev.preventDefault(); i.value = PS[i.id].current(); i.blur(); psHide(i); return; }
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); if (r.hidden) psShow(i); const its = [...r.querySelectorAll(".asg-ri")]; if (!its.length) return; st.hi = (st.hi + (ev.key === "ArrowDown" ? 1 : -1) + its.length) % its.length; its.forEach((x, k) => x.classList.toggle("hi", k === st.hi)); its[st.hi].scrollIntoView({ block: "nearest" }); return; }
+  if (ev.key === "Enter") { ev.preventDefault(); const id = items[st.hi] && items[st.hi].dataset.id; if (id) PS[i.id].pick(id, i); }
 }, true);
+function asgPick(id) { const A = UI.asg; if (!prog(id)) return; if (id !== A.src) { A.src = id; A.sel = new Set(); A.anchor = null; asgDefaults(A, prog(id)); } asgRedraw(); }
 function asgRedraw() { const el = $("#asg"); if (el) keepScroll(() => { el.innerHTML = asgHTML(); }); }
 let asgUndoId = null;
 function asgApply() {
@@ -1435,7 +1444,6 @@ function moveApply() {
   toast(`Moved ${M.rows.length} workout${M.rows.length === 1 ? "" : "s"}.`, { act: "undo-many", label: "Undo" });
 }
 document.addEventListener("input", (ev) => {
-  if (ev.target.id === "asg-q" && UI.asg) { asgShowResults(ev.target.value); return; }
   if (ev.target.id === "mv-start" && UI.move && /^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)) { UI.move.start = ev.target.value; const el = $("#mvm"); if (el) keepScroll(() => { el.innerHTML = moveHTML(); }); return; }
 });
 document.addEventListener("input", (ev) => {
@@ -1513,7 +1521,7 @@ document.addEventListener("click", (ev) => {
     case "asg-nudge": asgNudge(t.dataset.k, +t.dataset.d); asgRedraw(); break;
     case "asg-reset": UI.asg.adj = []; asgRedraw(); break;
     case "asg-yes": asgApply(); break;
-    case "asg-pick": asgPick(t.dataset.id); break;
+    case "ps-pick": { const i = document.getElementById(t.dataset.q); if (PS[t.dataset.q]) PS[t.dataset.q].pick(t.dataset.id, i); break; }
     case "asg-undo": { const i = db.programs.findIndex((x) => x.id === asgUndoId); if (i >= 0) { db.programs.splice(i, 1); save(); route(); } asgUndoId = null; $("#toast").hidden = true; break; }
     case "cp-open": copyOpen(t.dataset.src); break;
     case "cp-day": { const k = t.dataset.k; if (t.checked) UI.copy.sel.add(k); else UI.copy.sel.delete(k); copyRedraw(); break; }
@@ -1719,7 +1727,6 @@ document.addEventListener("change", (ev) => {
     client(t.dataset.c).maxes[m.id] = client(t.dataset.c).maxes[m.id] || {}; save(); route(); toast(`Tracking ${m.name}.`); return;
   }
   if (t.id === "mx-tpl" && t.value) { const c = client(t.dataset.c), tp = db.maxTemplates.find((x) => x.id === t.value); for (const id of tp.lifts) c.maxes[id] = c.maxes[id] || {}; save(); route(); return; }
-  if (t.id === "from-tpl" && t.value) { const src = prog(t.value), np = clone(src); np.id = pid(); np.clientId = t.dataset.c; np.template = false; np.coach = me().name; db.programs.push(np); save(); UI.day = 0; location.hash = "#program-" + np.id; toast("Copied. Set the start date and adjust anything for this client."); return; }
   if (t.id === "feed-flag") { UI.feedFlagged = t.checked; route(); return; }
   if (t.id === "tplfile") {
     // A file of saved programs made from another coaching app (e.g. the TrueCoach import). Adding the same file twice adds nothing new.
