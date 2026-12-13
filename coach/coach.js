@@ -1298,7 +1298,6 @@ function asgCalHTML(plan, existing, warn) {
 function asgHTML() {
   const A = UI.asg, c = client(A.cid), p = prog(A.src), own = programsOf(A.cid), tpls = db.programs.filter((x) => x.template);
   const plan = asgPlan(), dated = plan.filter((x) => x.date), existing = asgExisting(A.cid), warn = asgWarnings(plan, existing);
-  const opt = (x) => `<option value="${x.id}" ${x.id === A.src ? "selected" : ""}>${esc(x.name)}</option>`;
   const ds = dated.map((x) => x.date).sort(), n = plan.length, total = activeKeys(p).length;
   const cols = p.days.filter((d) => activeKeys(p).some((k) => k.endsWith(":" + d.id)));
   const pattern = A.mode === "days"
@@ -1310,7 +1309,7 @@ function asgHTML() {
       <div class="grow"><div class="eyebrow">Assign program</div><h2>${A.pick ? `<select class="in asg-client" id="asg-client" aria-label="Client">${db.clients.map((x) => `<option value="${x.id}" ${x.id === A.cid ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>` : esc(c.name)}</h2></div>
       <button class="btn small ghost" data-act="modal-close">Close</button></div>
     <div class="asg-controls">
-      <label class="f">Program<select class="in" id="asg-src">${tpls.length ? `<optgroup label="Saved programs">${tpls.map(opt).join("")}</optgroup>` : ""}${own.length ? `<optgroup label="${esc(c.name)}’s programs">${own.map(opt).join("")}</optgroup>` : ""}</select></label>
+      <div class="f asg-prog"><label for="asg-q">Program</label><input class="in" id="asg-q" type="search" autocomplete="off" spellcheck="false" placeholder="Type to search programs" value="${esc(p.name)}" role="combobox" aria-expanded="false" aria-controls="asg-res"><div class="asg-res" id="asg-res" role="listbox" hidden></div></div>
       <label class="f">First workout on or after<input class="in" type="date" id="asg-start" value="${esc(A.start)}"></label>
       <div class="f"><span>Schedule</span><div class="seg" role="group" aria-label="How to schedule"><button class="btn small${A.mode === "days" ? " on" : ""}" data-act="asg-mode" data-m="days" aria-pressed="${A.mode === "days"}">Client’s training days</button><button class="btn small${A.mode === "spacing" ? " on" : ""}" data-act="asg-mode" data-m="spacing" aria-pressed="${A.mode === "spacing"}">Keep program spacing</button></div></div>
       <div class="f asg-pattern"><span>${A.mode === "days" ? "Trains on" : "Each program day falls on"}</span>${pattern}</div>
@@ -1331,6 +1330,27 @@ function asgHTML() {
       <button class="btn primary" data-act="asg-yes" ${dated.length && dated.length === n ? "" : "disabled"}>Assign ${dated.length || ""} workout${dated.length === 1 ? "" : "s"}</button>
     </div>`;
 }
+// Program search: every typed word must be in the name. Saved programs first, then this client's own.
+function asgResults(q) {
+  const A = UI.asg, c = client(A.cid), words = String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (x) => words.every((w) => (x.name || "").toLowerCase().includes(w));
+  const groups = [["Saved programs", db.programs.filter((x) => x.template && hit(x))], [`${c.name}’s programs`, programsOf(A.cid).filter(hit)]].filter((g) => g[1].length);
+  A.hits = groups.flatMap((g) => g[1].map((x) => x.id)); A.hi = 0;
+  return groups.map(([h, xs]) => `<div class="asg-rh">${esc(h)}</div>${xs.map((x) => `<button type="button" class="asg-ri${x.id === A.hits[0] ? " hi" : ""}" data-act="asg-pick" data-id="${x.id}" role="option"><b>${esc(x.name)}</b><span class="sub">${x.weeks} wk · ${x.days.length} day${x.days.length === 1 ? "" : "s"}</span></button>`).join("")}`).join("") || `<div class="asg-rh">No program matches “${esc(q)}”</div>`;
+}
+function asgShowResults(q) { const r = $("#asg-res"), i = $("#asg-q"); if (!r) return; r.innerHTML = asgResults(q); r.hidden = false; i.setAttribute("aria-expanded", "true"); }
+function asgHideResults() { const r = $("#asg-res"), i = $("#asg-q"); if (r) r.hidden = true; if (i) { i.setAttribute("aria-expanded", "false"); const p = prog(UI.asg && UI.asg.src); if (p && document.activeElement !== i) i.value = p.name; } }
+function asgPick(id) { const A = UI.asg; if (!prog(id)) return; if (id !== A.src) { A.src = id; A.sel = new Set(); A.anchor = null; asgDefaults(A, prog(id)); } asgRedraw(); }
+document.addEventListener("focusin", (ev) => { if (ev.target.id === "asg-q" && UI.asg) { ev.target.select(); asgShowResults(""); } });
+document.addEventListener("focusout", (ev) => { if (ev.target.id === "asg-q") setTimeout(() => { if (document.activeElement && document.activeElement.id === "asg-q") return; asgHideResults(); }, 150); });
+document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest("#asg-res")) ev.preventDefault(); }); // keep the search box focused while picking
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.id !== "asg-q" || !UI.asg) return;
+  const A = UI.asg, r = $("#asg-res"), items = r ? [...r.querySelectorAll(".asg-ri")] : [];
+  if (ev.key === "Escape") { ev.stopImmediatePropagation(); ev.preventDefault(); ev.target.value = (prog(A.src) || {}).name || ""; ev.target.blur(); asgHideResults(); return; }
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); if (r.hidden) asgShowResults(ev.target.value); if (!items.length) return; A.hi = (A.hi + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; items.forEach((x, i) => x.classList.toggle("hi", i === A.hi)); items[A.hi].scrollIntoView({ block: "nearest" }); return; }
+  if (ev.key === "Enter") { ev.preventDefault(); const id = items[A.hi] && items[A.hi].dataset.id; if (id) asgPick(id); }
+}, true);
 function asgRedraw() { const el = $("#asg"); if (el) keepScroll(() => { el.innerHTML = asgHTML(); }); }
 let asgUndoId = null;
 function asgApply() {
@@ -1415,6 +1435,7 @@ function moveApply() {
   toast(`Moved ${M.rows.length} workout${M.rows.length === 1 ? "" : "s"}.`, { act: "undo-many", label: "Undo" });
 }
 document.addEventListener("input", (ev) => {
+  if (ev.target.id === "asg-q" && UI.asg) { asgShowResults(ev.target.value); return; }
   if (ev.target.id === "mv-start" && UI.move && /^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)) { UI.move.start = ev.target.value; const el = $("#mvm"); if (el) keepScroll(() => { el.innerHTML = moveHTML(); }); return; }
 });
 document.addEventListener("input", (ev) => {
@@ -1492,6 +1513,7 @@ document.addEventListener("click", (ev) => {
     case "asg-nudge": asgNudge(t.dataset.k, +t.dataset.d); asgRedraw(); break;
     case "asg-reset": UI.asg.adj = []; asgRedraw(); break;
     case "asg-yes": asgApply(); break;
+    case "asg-pick": asgPick(t.dataset.id); break;
     case "asg-undo": { const i = db.programs.findIndex((x) => x.id === asgUndoId); if (i >= 0) { db.programs.splice(i, 1); save(); route(); } asgUndoId = null; $("#toast").hidden = true; break; }
     case "cp-open": copyOpen(t.dataset.src); break;
     case "cp-day": { const k = t.dataset.k; if (t.checked) UI.copy.sel.add(k); else UI.copy.sel.delete(k); copyRedraw(); break; }
@@ -1670,7 +1692,6 @@ document.addEventListener("input", (ev) => {
 document.addEventListener("change", (ev) => {
   const t = ev.target, p = cur() ? prog(cur()) : null;
   if (t.id === "me") { if (db.cloud) return; db.me = t.value; save(); route(); return; }
-  if (UI.asg && t.id === "asg-src") { UI.asg.src = t.value; UI.asg.sel = new Set(); UI.asg.anchor = null; asgDefaults(UI.asg, prog(t.value)); asgRedraw(); return; }
   if (UI.asg && t.id === "asg-client") { UI.asg.cid = t.value; asgRedraw(); return; }
   if (UI.asg && t.id === "asg-start") { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { UI.asg.start = t.value; asgRedraw(); } return; }
   if (UI.asg && t.id === "asg-break") { UI.asg.weekBreak = t.checked; asgRedraw(); return; }

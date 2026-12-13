@@ -317,6 +317,13 @@ body { font-variant-numeric: tabular-nums; }
 .asg-wds .btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .asg-chk { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
 .asg-help { margin: 0; }
+.asg-prog { position: relative; }
+.asg-prog .in { width: 320px; max-width: 100%; }
+.asg-res { position: absolute; top: 100%; left: 0; z-index: 5; margin-top: 4px; width: 420px; max-width: 86vw; max-height: 50vh; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); padding: 4px; font-weight: 400; }
+.asg-rh { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 8px 8px 4px; }
+.asg-ri { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; text-align: left; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
+.asg-ri:hover, .asg-ri.hi { background: var(--accent-soft); }
+.asg-ri .sub { white-space: nowrap; }
 .asg-body { display: grid; grid-template-columns: minmax(300px, 5fr) minmax(360px, 7fr); gap: 14px; min-height: 0; flex: 1; }
 .asg-left, .asg-right { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; }
 .asg-left .sub { margin: 0; }
