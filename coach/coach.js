@@ -92,7 +92,7 @@ async function loadCloud() {
   for (const n of dn.data) (d.dayNotes[n.client_id] = d.dayNotes[n.client_id] || {})[n.day] = n.note;
   const s = (gs.data.find((x) => x.key === "coach") || {}).data || {};
   d.merges = gs.data.filter((x) => /^backup:merge:/.test(x.key) && x.data).map((x) => ({ ...x.data, key: x.key, undone: x.data.undone || false })).sort((a, b) => (a.at < b.at ? 1 : -1));
-  d.custom = s.custom || {}; d.alts = s.alts || {}; if (s.maxTemplates) d.maxTemplates = s.maxTemplates; if (s.warmupDefault) d.warmupDefault = s.warmupDefault; if (s.qMarked) d.qMarked = true; if (Array.isArray(s.bands) && s.bands.length) d.bands = s.bands;
+  d.custom = s.custom || {}; d.alts = s.alts || {}; d.wuReview = s.wuReview || {}; if (s.maxTemplates) d.maxTemplates = s.maxTemplates; if (s.warmupDefault) d.warmupDefault = s.warmupDefault; if (s.qMarked) d.qMarked = true; if (Array.isArray(s.bands) && s.bands.length) d.bands = s.bands;
   d.noArchive = noArchive;
   migrate(d);
   return d;
@@ -114,7 +114,7 @@ function rowsOf(d) {
     out.prog[p.id] = { id: p.id, client_id: p.template ? null : p.clientId || null, name: p.name || "", data };
   }
   for (const [cid, days] of Object.entries(d.dayNotes || {})) for (const [day, note] of Object.entries(days)) if (note) out.day[cid + "|" + day] = { client_id: cid, day, note };
-  out.set.coach = { key: "coach", data: { custom: d.custom || {}, alts: d.alts || {}, maxTemplates: d.maxTemplates || [], warmupDefault: d.warmupDefault, qMarked: !!d.qMarked, bands: d.bands } };
+  out.set.coach = { key: "coach", data: { custom: d.custom || {}, alts: d.alts || {}, wuReview: d.wuReview || {}, maxTemplates: d.maxTemplates || [], warmupDefault: d.warmupDefault, qMarked: !!d.qMarked, bands: d.bands } };
   return out;
 }
 const hashRows = (r) => Object.fromEntries(Object.entries(r).map(([k, m]) => [k, Object.fromEntries(Object.entries(m).map(([id, v]) => [id, Cloud.hash(v)]))]));
@@ -304,6 +304,7 @@ function route() {
   if (h === "messages" && db.cloud) return renderInbox();
   if (h === "templates") return renderTemplates();
   if (h === "settings") return renderSettings();
+  if (h === "warmups") return renderWarmups();
   if (h === "exercises") return renderExercises();
   return renderClients();
 }
@@ -503,7 +504,7 @@ function renderClient(cid) {
   setNav("clients");
   const c = client(cid), logs = logsOf(cid), tab = UI.clientTab || "calendar";
   const inApp = appProgram(cid), nProg = programsOf(cid).length;
-  const progRow = (p) => `<div class="pitem"><div class="grow"><b>${esc(p.name)}</b>${p.ended ? ` <span class="pill" title="Ended: nothing from ${esc(dateLabel(p.ended))} on is scheduled; history kept">Ended ${esc(dateLabel(p.ended).replace(/^\w+, /, ""))}</span>` : !P.compile(p).weeks.some((w) => w.days.length) ? ` <span class="pill" title="Nothing scheduled in it, so their app doesn’t list it">Not in their app</span>` : ` <span class="pill good" title="Its workouts show in their app on the day they’re scheduled">In their app</span>`}<div class="sub">${p.weeks} weeks · ${p.days.length} days/week · ${p.schedule === "dated" ? "on picked dates" : p.schedule === "weekly" ? "scheduled by day" : "any order"} · ${esc(programWeekNow(p) || "")}</div></div>
+  const progRow = (p) => `<div class="pitem"><div class="grow"><b>${esc(p.name)}</b>${p.ended ? ` <span class="pill" title="Ended: nothing from ${esc(dateLabel(p.ended))} on is scheduled; history kept">Ended ${esc(dateLabel(p.ended).replace(/^\w+, /, ""))}</span>` : !P.compile(p).weeks.some((w) => w.days.length) ? ` <span class="pill warn" title="${esc(whyEmpty(p) || "Nothing scheduled in it, so their app doesn’t list it")}">${p.schedule === "dated" ? "No dates picked · not in their app" : "Not in their app"}</span>` : ` <span class="pill good" title="Its workouts show in their app on the day they’re scheduled">In their app</span>`}<div class="sub">${p.weeks} weeks · ${p.days.length} days/week · ${p.schedule === "dated" ? "on picked dates" : p.schedule === "weekly" ? "scheduled by day" : "any order"} · ${esc(programWeekNow(p) || "")}</div></div>
       <a class="btn small primary" href="#program-${p.id}" style="text-decoration:none">Edit</a><button class="btn small" data-act="prog-dup" data-id="${p.id}">Copy…</button>${p.ended ? `<button class="btn small" data-act="prog-reopen" data-id="${p.id}">Reopen</button>` : `<button class="btn small" data-act="prog-end" data-id="${p.id}" title="Stop it from today; logged workouts and the program are kept">End program</button>`}<button class="btn small ghost" data-act="prog-rm" data-id="${p.id}">Remove</button></div>
       ${UI.confirm === "end:" + p.id ? `<div class="panel" style="background:var(--sunken)"><b>End “${esc(p.name)}”?</b><div class="sub">From today its upcoming workouts come off ${esc(c.name)}’s calendar and app. Everything they logged stays, and the program is kept here under Ended; you can reopen it.</div><div class="row"><button class="btn small primary" data-act="prog-end-yes" data-id="${p.id}">End program</button><button class="btn small ghost" data-act="cancel">Cancel</button></div></div>` : ""}
       ${UI.confirm === "rm:" + p.id ? `<div class="panel" style="background:var(--sunken)"><b>Remove “${esc(p.name)}” from ${esc(c.name)}?</b><div class="sub">Its workouts come off their calendar and app. Workouts they already logged stay.</div><div class="row"><button class="btn small danger" data-act="prog-rm-yes" data-id="${p.id}">Remove</button><button class="btn small ghost" data-act="cancel">Cancel</button></div></div>` : ""}`;
@@ -879,6 +880,7 @@ function renderSettings() {
       <p class="sub">Band exercises (equipment “band”, or “Band colour” ticked under what clients record) are logged by band colour, not weight. Clients can pick several bands or two of the same, or type in another band. List the gym’s bands from lightest to heaviest, separated by commas. In a program, write e.g. <b>3x12 @ red band</b>, <b>3x10 @ green + thin orange band</b> or <b>3x8 @ 2 x green bands</b>.</p>
       <input class="in" id="bands" value="${esc((db.bands || []).join(", "))}"></section>
     <section class="panel" style="max-width:760px"><h2>Warm-up sets</h2>
+      <p class="sub"><a href="#warmups">Review how coaches’ warm-up text is read →</a> Real examples grouped by pattern, to check before new warm-up rules are applied.</p>
       <p class="sub">When a lift has warm-up sets turned on (in the program, under that exercise’s Settings), the client app fills them in before the first working set. The weights go up in even jumps from the empty bar to the working weight, rounded up to the nearest 5 lb.</p>
       <div class="form3">
         <label class="f">Reps for each warm-up set, light to heavy<input class="in" id="wu-reps" value="${esc(d.reps.join(", "))}"></label>
@@ -992,7 +994,7 @@ function renderProgram(pid) {
       <label class="f">Weeks<input class="in" id="p-weeks" type="number" min="1" max="16" value="${p.weeks}"></label>
       <label class="f">Schedule<select class="in" id="p-sched"><option value="weekly" ${p.schedule === "weekly" ? "selected" : ""}>On set days of the week</option><option value="dated" ${p.schedule === "dated" ? "selected" : ""}>On dates picked on the calendar</option><option value="flexible" ${p.schedule === "flexible" ? "selected" : ""}>In order, whenever they train</option></select></label>
       <label class="f">Start date<input class="in" id="p-start" type="date" value="${esc(p.startDate || "")}" ${p.schedule === "dated" ? `disabled title="Set by the dates on the calendar"` : ""}></label>
-      <span class="sub">${esc(programWeekNow(p) || "")}</span></div></section>
+      <span class="sub">${esc(programWeekNow(p) || "")}</span></div>${p.clientId ? whyEmptyHTML(p) : ""}</section>
     <div class="days">${tabs}<button class="btn small" data-act="day-add">+ Add day</button></div>
     ${day ? `<section class="panel"><div class="dayset">
         <label class="f">Day name<input class="in" id="d-name" value="${esc(day.name)}"></label>
@@ -1698,6 +1700,9 @@ document.addEventListener("click", (ev) => {
     case "sess-swap": { const drag = UI.sess; if (!drag) break; openPicker("sess-swap", { drag, bi: +t.dataset.bi }); break; }
     case "sess-unswap": { const drag = UI.sess, [spid, sws, sdid] = drag.split("|"), sp = prog(spid), sd = sp && sp.days.find((x) => x.id === sdid), b = sd && sd.blocks[+t.dataset.bi]; if (!b || !b.exw) break;
       delete b.exw[sws]; if (!Object.keys(b.exw).length) delete b.exw; save(); route(); $("#sess-box").innerHTML = sessionHTML(drag); toast("Swap undone."); break; }
+    case "wur-filter": WUR.filter = t.dataset.f; route(); break;
+    case "wur-more": { const sg = t.dataset.sig; WUR.open.has(sg) ? WUR.open.delete(sg) : WUR.open.add(sg); keepScroll(() => route()); break; }
+    case "wur-set": { const sg = t.closest(".wur").dataset.sig; wurSet(sg, { v: t.dataset.v || null }); keepScroll(() => route()); if (t.dataset.v && WUR.filter === "todo") toast("Saved. Moved to Reviewed."); break; }
     case "alt-add": openPicker("alt", { exId: t.dataset.id }); break;
     case "alt-rm": { const id = t.dataset.id; db.alts = db.alts || {}; db.alts[id] = (db.alts[id] || []).filter((x) => x !== t.dataset.x); if (!db.alts[id].length) delete db.alts[id]; save(); $("#alts-box").innerHTML = altsHTML(id); break; }
     case "modal-close": case "modal-bg": closeModal(); route(); break;
@@ -1767,6 +1772,7 @@ document.addEventListener("input", (ev) => {
   }
 });
 document.addEventListener("change", (ev) => {
+  if (ev.target.classList && ev.target.classList.contains("wur-note")) { wurSet(ev.target.dataset.sig, { note: ev.target.value.trim() }); toast("Note saved."); return; }
   const t = ev.target, p = cur() ? prog(cur()) : null;
   if (t.id === "me") { if (db.cloud) return; db.me = t.value; save(); route(); return; }
   if (UI.asg && t.id === "asg-client") { UI.asg.cid = t.value; asgRedraw(); return; }
@@ -1953,4 +1959,125 @@ boot();
   addEventListener("resize", hide);
   document.addEventListener("scroll", (ev) => { if (open && !pop.contains(ev.target)) hide(); }, true);
 })();
+/* ---- Warm-up review: real prescriptions grouped by their shape, so a coach can check how warm-up and working
+   sets are read before any new rule is applied. Nothing here changes a program; decisions are only recorded. ---- */
+const WUR = { filter: "todo", open: new Set() };
+function wurLine(raw) {
+  const s = raw.replace(/^[\s\-–•*]+/, "").trim(); if (!s) return null;
+  let m;
+  if ((m = s.match(/^warm\s*-?\s*ups?(?:\s*sets?)?\s*[:\-–]?\s*(.*)$/i))) return { k: "WU", rest: m[1], raw: s };
+  if ((m = s.match(/^working(?:\s*sets?)?\s*[:\-–]\s*(.*)$/i)) || (m = s.match(/^working(?:\s*sets?)?\s*$/i))) return { k: "WORK", rest: m[1] || "", raw: s };
+  if ((m = s.match(/^work(?:ing)?\s+up\s+to\b([^:]*):\s*(.*)$/i))) return { k: "UPTO", rest: m[2], label: m[1].trim(), raw: s };
+  if ((m = s.match(/^(\d+(?:\s*[-–]\s*\d+)?)\s*[x×]\s*\(?[0-9a-z]/i))) {
+    const at = s.indexOf("@"), load = at < 0 ? "" : s.slice(at + 1).trim();
+    let t = "set";
+    if (at >= 0 && !load) t = "set@blank";
+    else if (/light|empty|bar\b/i.test(load)) t = "set@light";
+    else if (/progressive/i.test(s)) t = "set-progressive";
+    else if (/%/.test(load)) t = "set@%";
+    else if (/rm\b|today/i.test(load)) t = "set@RM";
+    else if (/rpe|rir/i.test(load)) t = "set@RPE";
+    else if (/\d\s*(lb|kg|#)?\s*$/i.test(load)) t = "set@weight";
+    else if (load) t = "set@words";
+    return { k: t, raw: s, set: true, loaded: /^set@(%|RM|RPE|weight)$/.test(t) };
+  }
+  return { k: "text", raw: s };
+}
+function wurLines(cell) {
+  const out = [];
+  for (const raw of String(cell).split(/\n+/)) {
+    const L = wurLine(raw); if (!L) continue;
+    out.push(L);
+    if ((L.k === "WU" || L.k === "WORK" || L.k === "UPTO") && L.rest) { const R = wurLine(L.rest); if (R && R.set) { R.inline = true; out.push(R); } }
+  }
+  return out;
+}
+const WUR_LABEL = { WU: "Warm-up:", WORK: "Working:", UPTO: "Work up to:", "set": "N×N", "set@blank": "N×N @ (blank)", "set@light": "N×N @ light/empty", "set-progressive": "N×N progressive", "set@RM": "N×N @ RM", "set@%": "N×N @ %", "set@RPE": "N×N @ RPE", "set@weight": "N×N @ weight", "set@words": "N×N @ words" };
+function wurSig(lines) {
+  const ks = []; for (const L of lines) { if (L.k === "text") continue; const k = L.k; if (ks.length && ks[ks.length - 1].k === k) ks[ks.length - 1].n++; else ks.push({ k, n: 1 }); }
+  return ks.map((x) => WUR_LABEL[x.k] || x.k).join(" → "); // repeats count once, so 3 or 4 warm-up lines are the same pattern
+}
+// Which cells to review: anything that names a warm-up or working sets, works up to something, or has sets with a blank/light load
+function wurRelevant(lines, cell) { return lines.some((L) => ["WU", "WORK", "UPTO", "set@blank", "set@light", "set-progressive"].includes(L.k)) || !!P.textWarmup(cell, []); }
+// How the app reads it today (same steps as compile)
+function wurCurrent(cell) {
+  const rx = P.parsePrescription(cell), asText = rx.errors.length || rx.loose, tw = asText ? P.textWarmup(cell, rx.groups) : null;
+  return { warm: tw ? tw.warmup : "", work: (tw ? tw.groups : rx.groups).map((g) => P.groupText(g)), shownAsText: !!asText };
+}
+// The proposed reading: lines under "Warm-up" are warm-up until "Working"; blank/light/progressive sets before the
+// first loaded set are warm-up; "Work up to" sets with a load are working, blank ones warm-up.
+function wurProposed(lines) {
+  let mode = null, seenLoaded = false; const warm = [], work = [], flags = [];
+  for (const L of lines) {
+    if (L.k === "WU") { mode = "wu"; continue; } if (L.k === "WORK") { mode = "work"; continue; } if (L.k === "UPTO") { mode = "upto"; continue; }
+    if (!L.set) continue;
+    const easy = ["set@blank", "set@light", "set-progressive"].includes(L.k);
+    let role;
+    if (mode === "wu") role = "warm";
+    else if (mode === "work") role = "work";
+    else if (mode === "upto") role = easy ? "warm" : "work";
+    else role = easy && !seenLoaded ? "warm" : "work";
+    if (role === "work" && easy && L.k !== "set-progressive") flags.push(`“${L.raw}” has no weight but reads as working`);
+    if (role === "warm" && L.loaded) flags.push(`“${L.raw}” has a load but reads as warm-up`);
+    if (L.loaded) seenLoaded = true;
+    (role === "warm" ? warm : work).push(L.raw);
+  }
+  if (!work.length) flags.push("No working sets found");
+  const workTxt = work.map((t) => { const r = P.parsePrescription(t); return r.groups.length && !r.errors.length ? r.groups.map((g) => P.groupText(g)).join(" · ") : `“${t}” (as written)`; });
+  return { warm, work: workTxt, flags };
+}
+function wurGroups() {
+  const by = new Map();
+  for (const p of db.programs) for (const d of p.days || []) for (const b of d.blocks || []) (b.weeks || []).forEach((cell, w) => {
+    if (typeof cell !== "string" || !cell.trim()) return;
+    const lines = wurLines(cell); if (!wurRelevant(lines, cell)) return;
+    const sig = wurSig(lines) || "(warm-up named in a sentence)";
+    let g = by.get(sig); if (!g) by.set(sig, (g = { sig, n: 0, ex: new Map(), progs: new Set() }));
+    g.n++; g.progs.add(p.id);
+    const key = cell.trim(); let e = g.ex.get(key); if (!e) g.ex.set(key, (e = { cell: key, lines, n: 0, where: [] })); e.n++;
+    if (e.where.length < 3) e.where.push(`${p.name}${p.clientId && client(p.clientId) ? " · " + client(p.clientId).name : p.clientId ? "" : " (saved)"} · ${exMeta(b.ex).name} · wk ${w + 1}`);
+  });
+  return [...by.values()].sort((a, b) => b.n - a.n);
+}
+const WUR_V = { proposed: "Proposed reading is right", current: "Current reading is right", rule: "Needs another rule" };
+function wurCardHTML(g, i) {
+  const dec = (db.wuReview || {})[g.sig] || {}, exs = [...g.ex.values()].sort((a, b) => b.n - a.n), all = WUR.open.has(g.sig), shown = all ? exs.slice(0, 40) : exs.slice(0, 3);
+  const diff = (c, pr) => !!c.warm !== pr.warm.length > 0 || c.work.join("|") !== pr.work.join("|"); // highlight where the two readings differ
+  return `<section class="panel wur${dec.v ? " done" : ""}" data-sig="${esc(g.sig)}">
+    <div class="row"><div class="grow"><div class="eyebrow">Pattern ${i + 1} · ${g.n} cell${g.n === 1 ? "" : "s"} · ${g.ex.size} different text${g.ex.size === 1 ? "" : "s"} · ${g.progs.size} program${g.progs.size === 1 ? "" : "s"}</div><h3 class="wur-sig">${esc(g.sig)}</h3></div>${dec.v ? `<span class="pill accent">${esc(WUR_V[dec.v])}</span>` : ""}</div>
+    ${shown.map((e) => { const c = wurCurrent(e.cell), pr = wurProposed(e.lines); return `<div class="wur-ex">
+      <div><div class="dw-k">Coach wrote${e.n > 1 ? ` · ${e.n} times` : ""}</div><pre class="wur-raw">${esc(e.cell)}</pre><div class="sub">${e.where.map(esc).join("<br>")}</div></div>
+      <div><div class="dw-k">Read today</div><div><b>Warm-up:</b> ${c.warm ? esc(c.warm) : `<span class="sub">none</span>`}</div><div><b>Working:</b> ${c.work.length ? c.work.map(esc).join(" · ") : `<span class="sub">none</span>`}</div>${c.shownAsText ? `<div class="sub">Client sees the text as written</div>` : ""}</div>
+      <div${diff(c, pr) ? ` class="wur-chg"` : ""}><div class="dw-k">Proposed</div><div><b>Warm-up:</b> ${pr.warm.length ? pr.warm.map(esc).join(" · ") : `<span class="sub">none</span>`}</div><div><b>Working:</b> ${pr.work.length ? pr.work.map(esc).join(" · ") : `<span class="sub">none</span>`}</div>${pr.flags.map((f) => `<div class="flag pain">${esc(f)}</div>`).join("")}</div>
+    </div>`; }).join("")}
+    ${exs.length > 3 ? `<button class="btn small ghost" data-act="wur-more" data-sig="${esc(g.sig)}">${all ? "Show fewer" : `Show all ${Math.min(exs.length, 40)}${exs.length > 40 ? " of " + exs.length : ""} examples`}</button>` : ""}
+    <div class="row wur-dec">${Object.entries(WUR_V).map(([k, t]) => `<button class="btn small${dec.v === k ? " primary" : ""}" data-act="wur-set" data-v="${k}" aria-pressed="${dec.v === k}">${t}</button>`).join("")}${dec.v ? `<button class="btn small ghost" data-act="wur-set" data-v="">Clear</button>` : ""}</div>
+    <input class="in wur-note" data-sig="${esc(g.sig)}" placeholder="Note (e.g. lines after “Work up to” are warm-ups except the last)" value="${esc(dec.note || "")}">
+    ${dec.by ? `<div class="sub">${esc(dec.by)} · ${esc(dec.at || "")}</div>` : ""}
+  </section>`;
+}
+// Why a client's program shows nothing on their calendar (and in their app), in plain words, or "" when it does.
+function whyEmpty(p) {
+  if (p.ended || p.schedule === "flexible") return "";
+  if (P.compile(p).weeks.some((w) => w.days.length)) return "";
+  const filled = (p.days || []).some((d) => (d.blocks || []).some((b) => (b.weeks || []).some((c) => String(c || "").trim())));
+  if (!filled) return "No exercises are filled in yet, so nothing is on the calendar. Type sets into the weeks below (e.g. 3x10).";
+  if (p.schedule === "dated") return "This program is set to “On dates picked on the calendar”, but no dates are picked yet, so nothing shows on the calendar. Change Schedule to “On set days of the week” (and pick each day’s weekday), or use “+ Assign program” on the client page to place the workouts.";
+  if (!p.startDate) return "There’s no start date, so nothing is on the calendar. Pick a start date above.";
+  return "Nothing lands on the calendar yet. Check the start date and each day’s weekday.";
+}
+function whyEmptyHTML(p) { const w = whyEmpty(p); return w ? `<div class="why-empty">${esc(w)}</div>` : ""; }
+function renderWarmups() {
+  setNav("settings");
+  const gs = wurGroups(), rv = db.wuReview || {}, done = gs.filter((g) => rv[g.sig] && rv[g.sig].v).length, cells = gs.reduce((s, g) => s + g.n, 0);
+  const list = gs.map((g, i) => ({ g, i })).filter(({ g }) => WUR.filter === "all" || (WUR.filter === "done") === !!(rv[g.sig] && rv[g.sig].v));
+  $("#view").innerHTML = `<div class="row"><h1 class="grow">Warm-up review</h1><a class="btn small ghost" href="#settings">Back to settings</a></div>
+    <p class="sub" style="max-width:820px">Every prescription that mentions warm-ups, working sets, “work up to”, or sets with no weight, grouped by shape (numbers and coaching cues are ignored, so “Warmup: 4x5 progressive / Working: 3x5 @ 80%” and “Warm-up: 3x8 progressive / Working: 2x8 @ 70%” are one pattern). For each pattern, compare how the app reads it today with the proposed reading and pick which is right. <b>Nothing changes in any program or app yet</b>; your answers decide which rules get built.</p>
+    <div class="row"><span class="sub grow">${gs.length} patterns · ${cells} cells · <b>${done} reviewed</b></span>${[["todo", "To review"], ["done", "Reviewed"], ["all", "All"]].map(([k, t]) => `<button class="btn small${WUR.filter === k ? " primary" : ""}" data-act="wur-filter" data-f="${k}">${t}</button>`).join("")}</div>
+    ${list.length ? list.map(({ g, i }) => wurCardHTML(g, i)).join("") : `<div class="empty">${WUR.filter === "todo" ? "All patterns reviewed. 🎉" : "Nothing here yet."}</div>`}`;
+}
+function wurSet(sig, patch) {
+  db.wuReview = db.wuReview || {}; const cur = db.wuReview[sig] || {};
+  const nx = { ...cur, ...patch, by: me().name, at: todayISO() }; if (!nx.v && !nx.note) delete db.wuReview[sig]; else db.wuReview[sig] = nx; save();
+}
 })();
