@@ -4,7 +4,7 @@
    {
      v: 2, id, name, clientId, coach, weeks: 6,                 // number of weeks
      schedule: "weekly" | "flexible", startDate: "YYYY-MM-DD",  // weekly = each day has a weekday; flexible = any order
-     notes,
+     notes, ended: "YYYY-MM-DD" | undefined,                 // the coach ended it: nothing on or after this date runs (history stays)
      days: [{ id, name, weekday: 0-6 | null, note, warmup,      // warmup = free text for remote clients
        blocks: [{ id, ex, group: "A" | null, rest: seconds, note, video, warmupSets: bool, warmup: "" | "start 95" | "95x5, 105x5, 115x3" | "bar x5, 50%x5" | "none",
          fields: ["w","r","s","d","h"] | null,                 // what the client records; null = the exercise's default
@@ -231,7 +231,7 @@
           const wuTxt = String((b.wu || [])[w] || "").trim() || (tw ? tw.warmup : "");
           return { ex: b.ex, warmup: wuTxt || b.warmup || "", text: rx.errors.length || rx.loose ? cell.trim() : "", groups: lg.groups, tempo: rx.tempo, pause: rx.pause, rest: b.rest || 0, note: [b.note, wn].filter(Boolean).join(" "), group: b.group || null, video: b.video || "", fields: b.fields || null, format: b.format || null, warmupSets: wuTxt ? !/^(none|no|off|skip)$/i.test(wuTxt) : !!b.warmupSets, sets: lg.groups.reduce((n, g) => n + g.sets, 0) };
         }).filter(Boolean),
-      })).filter((d, i) => (d.items.length || (!(program.days[i].blocks || []).length && (d.warmup || d.cooldown))) && (program.schedule !== "dated" || d.date) && !d.off); // a "dated" program only runs the workouts put on the calendar
+      })).filter((d, i) => (d.items.length || (!(program.days[i].blocks || []).length && (d.warmup || d.cooldown))) && (program.schedule !== "dated" || d.date) && !d.off && !(program.ended && (!d.date || d.date >= program.ended))); // a "dated" program only runs the workouts put on the calendar; an ended one stops on its end date
       weeks.push({ note: (program.weekNotes || [])[w] || "", days });
     }
     return { warmupDefault: program.warmupDefault || null, id: program.id, name: program.name, coach: program.coach, schedule: program.schedule, startDate: program.startDate, sample: !!program.sample, maxes: program.maxes || null, weeks };

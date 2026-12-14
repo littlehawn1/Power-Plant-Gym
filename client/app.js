@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.13.6";
+const APP_VERSION = "0.13.7";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -661,9 +661,10 @@ function otherDue() {
   }
   return out;
 }
+const progName = (id) => ((S.programs || []).find((p) => p.id === id) || {}).name || "";
 function alsoTodayHTML(list) {
   const today = list.filter((x) => !x.missed); if (!today.length) return "";
-  return `<section class="panel"><h2>Also today</h2>${today.map((x) => `<div class="mrow"><span class="grow"><b>${esc(x.day.name)}</b><br><span class="sub">${x.day.items.length} exercises</span></span>${S.state.active ? "" : `<button class="btn small" data-act="start-other" data-id="${esc(x.pid)}" data-w="${x.w}" data-d="${x.d}">Start</button>`}</div>`).join("")}</section>`;
+  return `<section class="panel"><h2>Also today</h2>${today.map((x) => `<div class="mrow"><span class="grow"><b>${esc(x.day.name)}</b><br><span class="sub">${esc(progName(x.pid))} · ${x.day.items.length} exercises</span></span>${S.state.active ? "" : `<button class="btn small" data-act="start-other" data-id="${esc(x.pid)}" data-w="${x.w}" data-d="${x.d}">Start</button>`}</div>`).join("")}</section>`;
 }
 const TRACKF = { wr: ["w", "r"], time: ["s"], dt: ["d", "s"], wd: ["w", "d"] };
 const gkey = (x) => x && (x.group || (x.rx && x.rx.group)) || null;
@@ -1129,12 +1130,12 @@ function renderWorkout() {
     const others = otherDue();
     const missed = [...missedDays(pr).filter((m) => !(nd && m.w === nd.w && m.d === nd.d)), ...others.filter((x) => x.missed)].sort((x, y) => (x.day.date < y.day.date ? -1 : 1));
     const missedPanel = missed.length ? `<section class="panel missed"><div class="row"><h2 class="grow">Missed workouts</h2><span class="pill bad">${missed.length}</span></div><span class="sub">From the last 2 weeks. Fit them in when you can, in any order.</span>
-      ${missed.slice().reverse().slice(0, S.ui.allMissed ? 99 : 3).map((m) => `<div class="mrow"><span class="grow"><b>${esc(m.day.name)}</b><br><span class="sub">Week ${m.w + 1} · ${dateLabel(m.day.date + "T12:00:00")}</span></span><button class="btn small" data-act="${m.pid ? "start-other" : "start-day"}"${m.pid ? ` data-id="${esc(m.pid)}"` : ""} data-w="${m.w}" data-d="${m.d}">Start</button></div>`).join("")}
+      ${missed.slice().reverse().slice(0, S.ui.allMissed ? 99 : 3).map((m) => `<div class="mrow"><span class="grow"><b>${esc(m.day.name)}</b><br><span class="sub">${(S.programs || []).length > 1 ? esc(progName(m.pid || pr.id)) + " · " : ""}Week ${m.w + 1} · ${dateLabel(m.day.date + "T12:00:00")}</span></span><button class="btn small" data-act="${m.pid ? "start-other" : "start-day"}"${m.pid ? ` data-id="${esc(m.pid)}"` : ""} data-w="${m.w}" data-d="${m.d}">Start</button></div>`).join("")}
       ${missed.length > 3 ? `<button class="btn small ghost" data-act="all-missed">${S.ui.allMissed ? "Show fewer" : `See all missed workouts (${missed.length})`}</button>` : ""}</section>` : "";
     if (pr && nd) {
       const day = pr.weeks[nd.w].days[nd.d], wk = pr.weeks[nd.w], miss = missingMaxes(day);
       coachPanel = `<section class="panel coach-day">
-        <div class="row"><div class="grow"><div class="eyebrow">From ${esc(pr.coach)} · Week ${nd.w + 1} of ${pr.weeks.length}</div><h2>${esc(day.name)}</h2></div>${pr.sample ? '<span class="pill">Sample</span>' : ""}</div>
+        <div class="row"><div class="grow"><div class="eyebrow">${pr.sample ? "" : `${esc(pr.name)} · `}Week ${nd.w + 1} of ${pr.weeks.length}</div><h2>${esc(day.name)}</h2></div>${pr.sample ? '<span class="pill">Sample</span>' : ""}</div>
         ${wk.note && nd.d === 0 ? `<div class="coach-note">${PP.richText(wk.note)}</div>` : ""}
         ${day.date ? `<span class="pill">${day.date === todayISO() ? "Scheduled today" : "Scheduled " + dateLabel(day.date + "T12:00:00")}</span>` : ""}
         ${day.note ? `<div class="coach-note">${PP.richText(day.note)}</div>` : ""}${day.warmup ? `<div class="coach-note"><b>Warm-up:</b> ${PP.richText(day.warmup)}</div>` : ""}
@@ -1284,8 +1285,22 @@ async function victoryCard() {
 function saveBlob(blob, name) { const url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1500); }
 
 /* ================= Program tab ================= */
+// With several programs from the coach, the Program tab lists them all; tapping one shows it in full.
+function programListHTML() {
+  const today = todayISO();
+  const cards = S.programs.map((raw) => {
+    const cp = compileRaw(raw), done = programDone(cp), total = cp.weeks.reduce((n, w) => n + w.days.length, 0), fin = Object.keys(done).length, nd = nextDay(cp);
+    const day = nd ? cp.weeks[nd.w].days[nd.d] : null, when = day && day.date ? (day.date === today ? "today" : dateLabel(day.date + "T12:00:00")) : "";
+    return `<button class="panel prog-card" data-act="prog-open" data-id="${esc(raw.id)}"><div class="row"><h2 class="grow">${esc(raw.name)}</h2><span class="sub num">${fin}/${total} done</span></div>
+      <div class="bars" style="grid-template-columns:minmax(0,1fr)"><span class="track"><span class="fill" style="display:block;width:${total ? (fin / total) * 100 : 0}%"></span></span></div>
+      <span class="sub">${day ? `Next: <b>${esc(day.name)}</b>${when ? ` · ${esc(when)}` : ""} · Week ${nd.w + 1} of ${cp.weeks.length}` : "All done"}</span></button>`;
+  }).join("");
+  return `${header(`From your coach · ${S.programs.length} programs`, "Programs")}${cards}`;
+}
 function renderProgram() {
-  const pr = program();
+  if ((S.programs || []).length > 1 && !S.ui.progOpen) return programListHTML();
+  const peek = S.ui.peek && (S.programs || []).find((p) => p.id === S.ui.peek); // looking at another program during a workout
+  const pr = peek ? compileRaw(peek) : program();
   if (!pr) return `${header("From your coach", "Program")}<div class="empty">No program yet. When your coach assigns you one, it shows up here.</div>`;
   const done = programDone(pr), doneId = programDone(pr, true), nd = nextDay(pr);
   const total = pr.weeks.reduce((n, w) => n + w.days.length, 0), finished = Object.keys(done).length;
@@ -1299,7 +1314,7 @@ function renderProgram() {
           ${doneId[k] ? `<button class="btn" data-act="view-w" data-id="${esc(doneId[k])}">See what you did</button> ` : ""}${S.state.active ? `<span class="note">Finish your current workout before starting another.</span>` : `<button class="btn ${done[k] ? "" : "primary"}" data-act="start-day" data-w="${w}" data-d="${d}">${done[k] ? "Do it again" : "Start this workout"}</button>`}</div>` : ""}
       </div>`;
     }).join("")}</section>`).join("");
-  return `${header(`From ${esc(pr.coach)} · ${finished} of ${total} workouts done`, esc(pr.name))}
+  return `${(S.programs || []).length > 1 ? `<button class="btn ghost small" data-act="prog-list" style="align-self:flex-start">← All programs</button>` : ""}${header(`From ${esc(pr.coach)} · ${finished} of ${total} workouts done`, esc(pr.name))}
     ${pr.sample ? `<div class="msg action" style="align-self:stretch"><span>This is a sample program so you can try the app. Your coach’s program replaces it as soon as they assign one to you.</span></div>` : ""}
     <div class="bars" style="grid-template-columns:minmax(0,1fr)"><span class="track"><span class="fill" style="display:block;width:${(finished / total) * 100}%"></span></span></div>
     ${weeks}
@@ -1788,6 +1803,8 @@ document.addEventListener("click", async (ev) => {
       startCoachDay(+b.dataset.w, +b.dataset.d); break; }
     case "coach-pick": location.search = "?coach=" + encodeURIComponent(b.dataset.c); break;
     case "prog-sample": S.program = PPSample.program(); try { localStorage.removeItem("pp1.program"); } catch {} toast("Back to the sample program."); render(); break;
+    case "prog-open": if (S.state.active && S.state.active.prog && S.state.active.prog.id !== b.dataset.id) { S.ui.progOpen = true; S.ui.peek = b.dataset.id; } else { useProgram(b.dataset.id); S.ui.progOpen = true; S.ui.peek = null; } render(); window.scrollTo(0, 0); break;
+    case "prog-list": S.ui.progOpen = false; S.ui.peek = null; render(); window.scrollTo(0, 0); break;
     case "start-other": if (S.state.active) break; if (useProgram(b.dataset.id)) startCoachDay(+b.dataset.w, +b.dataset.d); break;
     case "open-day": S.ui.openDay = S.ui.openDay === b.dataset.k ? null : b.dataset.k; render(); break;
     case "wk-refresh": if (refreshActive()) { render(); toast("Updated to your coach’s latest version."); } break;

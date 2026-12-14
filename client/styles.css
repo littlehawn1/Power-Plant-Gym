@@ -476,3 +476,6 @@ body { font-family: var(--body); font-variant-numeric: tabular-nums; }
 .st-bar span { display: block; height: 100%; background: var(--accent); transition: width .1s linear; }
 .st-btns { display: flex; gap: 10px; justify-content: center; }
 .st-btns .btn { flex: 1; max-width: 180px; min-height: 48px; }
+/* Programs list (a client with several programs) */
+.prog-card { text-align: left; color: var(--ink); font: inherit; cursor: pointer; width: 100%; }
+.prog-card h2 { margin: 0; }
