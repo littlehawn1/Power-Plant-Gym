@@ -402,3 +402,11 @@ body { font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) { .wur-ex { grid-template-columns: 1fr; } }
 .pill.warn { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
 .why-empty { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); font-size: 14px; }
+/* TrueCoach import */
+.tc-map { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 420px; overflow: auto; }
+.tc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; font-size: 14px; }
+.tc-prev { display: flex; flex-direction: column; gap: 10px; }
+.tc-w { background: var(--sunken); border-radius: 10px; padding: 10px 12px; }
+.tc-e { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.tc-raw { white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 700px) { .tc-e, .tc-row { grid-template-columns: 1fr; } }

@@ -522,7 +522,7 @@ function renderClient(cid) {
       ${c.archived ? `<button class="btn small" data-act="client-unarchive" data-c="${cid}">Bring back</button>` : UI.confirm === "archive:" + cid ? `<span class="sub">Archive ${esc(c.name)}? They leave the Clients list; their workouts, programs and maxes are kept.</span><button class="btn small danger" data-act="client-archive-yes" data-c="${cid}">Archive</button><button class="btn small ghost" data-act="cancel">Cancel</button>` : `<button class="btn small ghost" data-act="client-archive" data-c="${cid}">Archive client</button>`}</div>
     ${c.archived ? `<div class="panel" style="background:var(--sunken)">${esc(c.name)} is archived: hidden from the Clients list, everything kept. <b>Bring back</b> puts them back in the list.</div>` : ""}
     <div class="cols">
-      <section class="feed"><div class="row"><button class="btn small primary" data-act="sched-open" data-c="${cid}">+ Assign program</button><button class="btn small" data-act="preview-app" data-c="${cid}" title="Open their app as they see it, in a new tab">See their app</button><a class="btn small primary" href="${esc(new URL("../app/?coach=" + cid + "#workout", location.href).href)}" target="_blank" rel="noopener" title="Record this client’s session on your phone; it saves to their account">Coach this session</a><div class="seg" role="tablist"><button role="tab" data-act="ctab" data-t="calendar" aria-selected="${tab === "calendar"}">Calendar</button><button role="tab" data-act="ctab" data-t="feed" aria-selected="${tab === "feed"}">Recent workouts</button>${db.cloud ? `<button role="tab" data-act="ctab" data-t="messages" aria-selected="${tab === "messages"}">Messages${unreadOf(cid) ? `<span class="nbadge">${unreadOf(cid)}</span>` : ""}</button>` : ""}</div></div>
+      <section class="feed"><div class="row"><button class="btn small primary" data-act="sched-open" data-c="${cid}">+ Assign program</button><button class="btn small" data-act="preview-app" data-c="${cid}" title="Open their app as they see it, in a new tab">See their app</button><a class="btn small primary" href="${esc(new URL("../app/?coach=" + cid + "#workout", location.href).href)}" target="_blank" rel="noopener" title="Record this client’s session on your phone; it saves to their account">Coach this session</a><button class="btn small" data-act="tc-open" data-c="${cid}" title="Bring over their workout history from a TrueCoach workout log">Import history</button><div class="seg" role="tablist"><button role="tab" data-act="ctab" data-t="calendar" aria-selected="${tab === "calendar"}">Calendar</button><button role="tab" data-act="ctab" data-t="feed" aria-selected="${tab === "feed"}">Recent workouts</button>${db.cloud ? `<button role="tab" data-act="ctab" data-t="messages" aria-selected="${tab === "messages"}">Messages${unreadOf(cid) ? `<span class="nbadge">${unreadOf(cid)}</span>` : ""}</button>` : ""}</div></div>
         ${tab === "messages" && db.cloud ? conversationHTML(cid) : tab === "calendar" ? calendarHTML(c) : logs.map((l) => logCardHTML(l)).join("") || `<div class="empty">${db.cloud ? `No workouts logged yet. Every workout ${esc(c.name)} finishes in the app shows up here with their notes.` : `No workouts logged yet. Once accounts are live, every workout ${esc(c.name)} finishes shows up here with their notes. Until then, load the file they send from the app (Profile → Send my workouts to my coach).`}</div>`}</section>
       <aside style="display:flex;flex-direction:column;gap:18px">
         ${maxesCardHTML(c)}
@@ -1601,6 +1601,12 @@ document.addEventListener("click", (ev) => {
     case "mg-keep": UI.merge.keep = t.dataset.id; mergeDefaults(); mergeRedraw(); break;
     case "mg-pick": UI.merge.pick[t.dataset.f] = t.dataset.id; mergeRedraw(); break;
     case "mg-go": mergeApply(); break;
+    case "tc-open": tcOpen(t.dataset.c); break;
+    case "tc-reset": UI.tc.log = null; tcRedraw(); break;
+    case "tc-all": UI.tcAll = !UI.tcAll; tcRedraw(); break;
+    case "tc-go": t.disabled = true; t.textContent = "Importing…"; tcImport(); break;
+    case "tc-remove": if (UI.confirm !== "tc-rm") { UI.confirm = "tc-rm"; t.textContent = "Tap again to remove them"; break; } UI.confirm = null; tcRemove(UI.tc.cid); break;
+    case "tc-undo": if (UI.tcLast) tcRemove(UI.tcLast.cid, UI.tcLast.ids, UI.tcLast.made); UI.tcLast = null; $("#toast").hidden = true; break;
     case "mg-undo": if (db.merges && db.merges[0]) mergeUndo(db.merges[0].key); $("#toast").hidden = true; break;
     case "mg-undo-key": mergeUndo(t.dataset.key); break;
     case "ex-create": { const v = readExForm(); if (!v) break;
@@ -1772,6 +1778,8 @@ document.addEventListener("input", (ev) => {
   }
 });
 document.addEventListener("change", (ev) => {
+  if (ev.target.id === "tc-file" && ev.target.files[0]) { ev.target.files[0].text().then(tcLoad); return; }
+  if (ev.target.classList && ev.target.classList.contains("tc-m") && UI.tc) { const v = ev.target.value.trim(), hit = allEx().find((x) => x.name === v); UI.tc.map[ev.target.dataset.n] = hit ? hit.id : ""; if (v && !hit) toast("Not in the list, so it’ll be added as a new exercise."); UI.tcExOpen = true; tcRedraw(); return; }
   if (ev.target.classList && ev.target.classList.contains("wur-note")) { wurSet(ev.target.dataset.sig, { note: ev.target.value.trim() }); toast("Note saved."); return; }
   const t = ev.target, p = cur() ? prog(cur()) : null;
   if (t.id === "me") { if (db.cloud) return; db.me = t.value; save(); route(); return; }
@@ -2079,5 +2087,104 @@ function renderWarmups() {
 function wurSet(sig, patch) {
   db.wuReview = db.wuReview || {}; const cur = db.wuReview[sig] || {};
   const nx = { ...cur, ...patch, by: me().name, at: todayISO() }; if (!nx.v && !nx.note) delete db.wuReview[sig]; else db.wuReview[sig] = nx; save();
+}
+/* ---- TrueCoach history import: a client's TrueCoach workout log (.txt) → their workout history here ---- */
+const TC = window.PPTrueCoach;
+const tcNorm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const tcHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+function tcMatch(name) {
+  const n = tcNorm(name), all = allEx().filter((x) => x.kind !== "question");
+  const hit = all.find((x) => tcNorm(x.name) === n) || all.find((x) => tcNorm(x.name) === n.replace(/s$/, "") || tcNorm(x.name).replace(/s$/, "") === n);
+  return hit ? hit.id : "";
+}
+function tcOpen(cid) { UI.tc = { cid, log: null, err: "", map: {} }; openModal(`<div id="tc-box">${tcBodyHTML()}</div>`); }
+function tcRedraw() { const el = $("#tc-box"); if (el) keepScroll(() => { el.innerHTML = tcBodyHTML(); }); }
+const tcImported = (cid) => db.logs.filter((l) => l.clientId === cid && l.source === "truecoach");
+function tcSetsText(sets, units) {
+  const one = (x) => (x.s ? P.mmss(x.s) : x.w ? `${x.r || "?"} @ ${fmtW(x.w)}` : `${x.r} reps`);
+  const w = sets.filter((x) => x.t === "w"), n = sets.filter((x) => x.t !== "w");
+  return [w.length ? `<span class="sub">warm-up ${esc(P.groupSets(w.map(one)).join(", "))}</span>` : "", esc(P.groupSets(n.map(one)).join(", "))].filter(Boolean).join(" · ") + (units === "kg" && sets.some((x) => x.w) ? " kg" : "");
+}
+function tcBodyHTML() {
+  const T = UI.tc; if (!T) return ""; const c = client(T.cid), had = tcImported(T.cid);
+  const top = `<div class="row"><h2 class="grow">Import TrueCoach history · ${esc(c.name)}</h2><button class="btn small ghost" data-act="modal-close">Close</button></div>`;
+  const undo = had.length ? `<div class="cnote row"><span class="grow">${had.length} workout${had.length === 1 ? "" : "s"} from TrueCoach already imported for ${esc(c.name)}. Importing the same file again updates them (no duplicates).</span><button class="btn small danger" data-act="tc-remove">Remove imported history</button></div>` : "";
+  if (!T.log) return `${top}${undo}
+    <p class="sub">In TrueCoach, download the client’s <b>workout log</b> (a .txt file) and pick it here. You’ll see what will come over before anything is saved.</p>
+    <input class="in" type="file" id="tc-file" accept=".txt,text/plain">${T.err ? `<p class="flag pain">${esc(T.err)}</p>` : ""}`;
+  const L = T.log, done = L.workouts.filter((w) => w.status === "completed"), missed = L.workouts.length - done.length;
+  const names = new Map(); for (const w of done) for (const e of w.exercises) if (e.result) names.set(e.name, (names.get(e.name) || 0) + 1);
+  const plan = tcPlan(), nEx = plan.reduce((s, w) => s + w.exercises.length, 0), withSets = plan.reduce((s, w) => s + w.exercises.filter((e) => e.sets.length).length, 0);
+  const noRes = done.reduce((s, w) => s + w.exercises.filter((e) => !e.result).length, 0), newEx = [...names.keys()].filter((n) => !T.map[n]).length;
+  const mism = L.name && tcNorm(L.name) !== tcNorm(c.name);
+  return `${top}${undo}
+    ${mism ? `<div class="why-empty"><b>Check the name:</b> this file is for “${esc(L.name)}”, and you’re importing into ${esc(c.name)}.</div>` : ""}
+    <p><b>${plan.length} workouts to import</b>, ${esc(tcRange(plan.map((w) => w.src.date)))}. <span class="sub">${done.length} were completed in TrueCoach${done.length > plan.length ? ` (${done.length - plan.length} with nothing written are left out)` : ""}${missed ? `; ${missed} missed ones are left out` : ""}.</span><br>
+      <span class="sub">${nEx} exercise entries: ${withSets} with sets read from what ${esc(c.name)} wrote, ${nEx - withSets} kept as a note only. ${noRes} with nothing written are left out. What they wrote is always kept as the exercise note, and TrueCoach’s prescription shows as the plan.</span></p>
+    <details class="panel" ${UI.tcExOpen ? "open" : ""} id="tc-ex"><summary><b>Exercises (${names.size})</b> <span class="sub">${names.size - newEx} matched to your list${newEx ? `, ${newEx} will be added as new exercises` : ""}. Change any match below.</span></summary>
+      <datalist id="tc-exlist">${allEx().filter((x) => x.kind !== "question").sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${esc(x.name)}">`).join("")}</datalist>
+      <div class="tc-map">${[...names.entries()].sort((a, b) => b[1] - a[1]).map(([n, k]) => `<div class="tc-row"><span><b>${esc(n)}</b> <span class="sub">×${k}</span></span><span>→</span><input class="in tc-m" list="tc-exlist" data-n="${esc(n)}" value="${esc(T.map[n] ? exMeta(T.map[n]).name : "")}" placeholder="New exercise: ${esc(n)}"></div>`).join("")}</div>
+    </details>
+    <h3>Preview</h3>
+    <div class="tc-prev">${plan.slice(0, UI.tcAll ? 400 : 6).map((w) => `<div class="tc-w"><div class="eyebrow">${esc(dateLabel(w.src.date))} · ${esc(w.src.title)}</div>
+      ${w.exercises.map((e) => `<div class="tc-e"><span><b>${esc(e.name)}</b>${e.isNew ? ` <span class="pill">new</span>` : ""}</span><span>${e.sets.length ? tcSetsText(e.sets, w.units) : `<span class="sub">note only</span>`}${e.how === "as-rx" ? ` <span class="sub">(as prescribed)</span>` : e.how === "weight" ? ` <span class="sub">(weight for the planned sets)</span>` : ""}</span><span class="sub tc-raw">${esc(e.result)}</span></div>`).join("")}</div>`).join("")}</div>
+    ${plan.length > 6 ? `<button class="btn small ghost" data-act="tc-all">${UI.tcAll ? "Show fewer" : `Show all ${plan.length}`}</button>` : ""}
+    <div class="row" style="margin-top:12px"><button class="btn ghost" data-act="tc-reset">Pick another file</button><span class="grow"></span><button class="btn primary" data-act="tc-go" ${plan.length ? "" : "disabled"}>Import ${plan.length} workout${plan.length === 1 ? "" : "s"}</button></div>`;
+}
+function tcRange(dates) {
+  const d = [...dates].sort(); if (!d.length) return "";
+  const f = (x) => new Date(x + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return d.length === 1 ? f(d[0]) : `${f(d[0])} to ${f(d[d.length - 1])}`;
+}
+function tcPlan() {
+  const T = UI.tc, c = client(T.cid), units = (c && c.units) || "lb";
+  return T.log.workouts.filter((w) => w.status === "completed").sort((a, b) => a.date.localeCompare(b.date)).map((w) => ({ src: w, units, exercises: w.exercises.filter((e) => e.result).map((e) => {
+    const r = TC.parseResult(e.result, e.rx), id = T.map[e.name] || "";
+    return { ...e, ...r, exId: id, isNew: !id, name: id ? exMeta(id).name : e.name };
+  }) })).filter((w) => w.exercises.length);
+}
+function tcLoad(text) {
+  const T = UI.tc; let L; try { L = TC.parseLog(text); } catch (e) { L = null; }
+  if (!L || !L.workouts.length) { T.err = "That doesn’t look like a TrueCoach workout log. Pick the .txt file TrueCoach gives you for a client’s workout history."; tcRedraw(); return; }
+  T.log = L; T.err = ""; T.map = {};
+  for (const w of L.workouts) for (const e of w.exercises) if (!(e.name in T.map)) T.map[e.name] = tcMatch(e.name);
+  tcRedraw();
+}
+async function tcImport() {
+  const T = UI.tc, cid = T.cid, plan = tcPlan(), made = [];
+  const logs = plan.map((w) => {
+    const exercises = w.exercises.map((e) => {
+      let id = e.exId;
+      if (!id) { // a new exercise, added to the gym's list once (shared by every workout that uses it)
+        id = "tcn_" + e.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
+        if (!db.custom[id] || db.custom[id].deleted) { db.custom[id] = { id, name: e.name, muscle: "Other", kind: "other", track: "wr", fields: ["w", "r"] }; made.push(id); }
+      }
+      const m = exMeta(id), used = new Set(e.sets.flatMap((x) => Object.keys(x).filter((k) => ["w", "r", "s"].includes(k))));
+      const fields = used.size ? ["w", "r", "s"].filter((k) => used.has(k) || (k === "r" && used.has("w"))) : m.fields || ["w", "r"];
+      return { ex: id, name: m.name, kind: m.kind || "other", muscle: m.muscle || "Other", track: m.track || "wr", fields, group: /\d/.test(e.label) ? e.label[0] : null, sets: e.sets, note: e.result,
+        rx: { ex: id, note: "", rest: 0, sets: 0, text: e.rx || "", group: null, pause: "", tempo: "", video: "", fields, format: null, groups: [], warmup: "", warmupSets: false } };
+    });
+    const volume = Math.round(exercises.reduce((s, e) => s + e.sets.filter((x) => x.t !== "w").reduce((a, x) => a + (x.w || 0) * (x.r || 0), 0), 0));
+    return { v: 3, id: "tc" + tcHash(cid + "|" + w.src.date + "|" + w.src.title), date: new Date(w.src.date + "T12:00:00").toISOString(), name: w.src.title, note: "", source: "truecoach",
+      units: w.units, volume, minutes: 0, routine: null, maxes: [], exercises, clientId: cid };
+  });
+  const seen = new Set(); for (const l of logs) { while (seen.has(l.id)) l.id += "x"; seen.add(l.id); } // two workouts with the same date and title
+  if (db.cloud) {
+    for (let i = 0; i < logs.length; i += 200) {
+      const { error } = await Cloud.client().from("workouts").upsert(logs.slice(i, i + 200).map(logRow));
+      if (error) { toast("Import stopped: " + Cloud.friendly(error) + (i ? ` (${i} workouts were saved; importing again finishes it without duplicates)` : "")); return; }
+    }
+  }
+  const ids = new Set(logs.map((l) => l.id)); db.logs = db.logs.filter((l) => !ids.has(l.id)).concat(logs);
+  save(); closeModal(); route();
+  toast(`Imported ${logs.length} workouts from TrueCoach${made.length ? ` and added ${made.length} exercises` : ""}.`, { act: "tc-undo", label: "Undo", data: cid });
+  UI.tcLast = { cid, ids: [...ids], made };
+}
+async function tcRemove(cid, ids, made) {
+  const gone = ids ? new Set(ids) : new Set(tcImported(cid).map((l) => l.id));
+  if (db.cloud && gone.size) { const all = [...gone]; for (let i = 0; i < all.length; i += 200) { const { error } = await Cloud.client().from("workouts").delete().in("id", all.slice(i, i + 200)); if (error) { toast("Couldn’t remove them: " + Cloud.friendly(error)); return; } } }
+  db.logs = db.logs.filter((l) => !gone.has(l.id));
+  for (const id of made || []) if (!db.logs.some((l) => (l.exercises || []).some((e) => e.ex === id)) && !exUses(id).length) delete db.custom[id];
+  save(); closeModal(); route(); toast(`Removed ${gone.size} imported workout${gone.size === 1 ? "" : "s"}.`);
 }
 })();
