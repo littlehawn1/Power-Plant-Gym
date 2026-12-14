@@ -6,7 +6,8 @@
      schedule: "weekly" | "flexible", startDate: "YYYY-MM-DD",  // weekly = each day has a weekday; flexible = any order
      notes, ended: "YYYY-MM-DD" | undefined,                 // the coach ended it: nothing on or after this date runs (history stays)
      days: [{ id, name, weekday: 0-6 | null, note, warmup,      // warmup = free text for remote clients
-       blocks: [{ id, ex, group: "A" | null, rest: seconds, note, video, warmupSets: bool, warmup: "" | "start 95" | "95x5, 105x5, 115x3" | "bar x5, 50%x5" | "none",
+       blocks: [{ id, ex, exw: { <week>: exId } | undefined,   // exw: the coach swapped the exercise for that one week's workout
+                  group: "A" | null, rest: seconds, note, video, warmupSets: bool, warmup: "" | "start 95" | "95x5, 105x5, 115x3" | "bar x5, 50%x5" | "none",
          fields: ["w","r","s","d","h"] | null,                 // what the client records; null = the exercise's default
          format: null | { t: "emom", every: 60, rounds: 10 } | { t: "interval", work: 40, rest: 20, rounds: 8 },
          weeks: ["1x3 @85%, 3x5 @75%", "…", …],                  // one prescription per week, "" = not this week
@@ -229,7 +230,8 @@
           const rowsTxt = String((b.rows || [])[w] || "").trim(), rr = rowsTxt ? parsePrescription(rowsTxt) : null, lg = rr && rr.groups.length ? rr : rx;
           const tw = rx.errors.length || rx.loose ? textWarmup(cell, rx.groups) : null; if (tw && lg === rx) lg.groups = tw.groups; // the text's warm-up holds even when the coach set the day's sets
           const wuTxt = String((b.wu || [])[w] || "").trim() || (tw ? tw.warmup : "");
-          return { ex: b.ex, warmup: wuTxt || b.warmup || "", text: rx.errors.length || rx.loose ? cell.trim() : "", groups: lg.groups, tempo: rx.tempo, pause: rx.pause, rest: b.rest || 0, note: [b.note, wn].filter(Boolean).join(" "), group: b.group || null, video: b.video || "", fields: b.fields || null, format: b.format || null, warmupSets: wuTxt ? !/^(none|no|off|skip)$/i.test(wuTxt) : !!b.warmupSets, sets: lg.groups.reduce((n, g) => n + g.sets, 0) };
+          const sw = b.exw && b.exw[w] && b.exw[w] !== b.ex ? b.exw[w] : null; // the coach swapped the exercise for this one workout
+          return { ex: sw || b.ex, ...(sw ? { subFor: b.ex } : {}), warmup: wuTxt || b.warmup || "", text: rx.errors.length || rx.loose ? cell.trim() : "", groups: lg.groups, tempo: rx.tempo, pause: rx.pause, rest: b.rest || 0, note: [b.note, wn].filter(Boolean).join(" "), group: b.group || null, video: sw ? "" : b.video || "", fields: sw ? null : b.fields || null, format: b.format || null, warmupSets: wuTxt ? !/^(none|no|off|skip)$/i.test(wuTxt) : !!b.warmupSets, sets: lg.groups.reduce((n, g) => n + g.sets, 0) };
         }).filter(Boolean),
       })).filter((d, i) => (d.items.length || (!(program.days[i].blocks || []).length && (d.warmup || d.cooldown))) && (program.schedule !== "dated" || d.date) && !d.off && !(program.ended && (!d.date || d.date >= program.ended))); // a "dated" program only runs the workouts put on the calendar; an ended one stops on its end date
       weeks.push({ note: (program.weekNotes || [])[w] || "", days });

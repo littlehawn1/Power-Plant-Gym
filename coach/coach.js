@@ -87,12 +87,12 @@ async function loadCloud() {
   for (const n of cn.data) { const k = cl(n.client_id); if (k) k.notes = n.note || ""; }
   for (const m of mx.data) { const k = cl(m.client_id); if (!k) continue; const o = {}; for (const f of ["rm5", "rm1", "target"]) if (m[f] != null && +m[f] > 0) o[f] = +m[f]; if (m.pending) o.pending = m.pending; k.maxes[m.ex] = o; }
   const rows = [...pr.data].sort((a, b) => ((a.data && a.data.startDate) || "").localeCompare((b.data && b.data.startDate) || "") || (a.updated_at || "").localeCompare(b.updated_at || ""));
-  for (const r of rows) { const p = { ...(r.data || {}) }; delete p.exercises; delete p.maxes; p._at = r.updated_at || ""; p.id = r.id; p.clientId = r.client_id; p.template = !r.client_id; p.name = p.name || r.name || "Program"; d.programs.push(p); }
+  for (const r of rows) { const p = { ...(r.data || {}) }; delete p.exercises; delete p.maxes; delete p.alts; p._at = r.updated_at || ""; p.id = r.id; p.clientId = r.client_id; p.template = !r.client_id; p.name = p.name || r.name || "Program"; d.programs.push(p); }
   for (const r of wo.data) d.logs.push({ ...(r.data || {}), id: r.id, clientId: r.client_id });
   for (const n of dn.data) (d.dayNotes[n.client_id] = d.dayNotes[n.client_id] || {})[n.day] = n.note;
   const s = (gs.data.find((x) => x.key === "coach") || {}).data || {};
   d.merges = gs.data.filter((x) => /^backup:merge:/.test(x.key) && x.data).map((x) => ({ ...x.data, key: x.key, undone: x.data.undone || false })).sort((a, b) => (a.at < b.at ? 1 : -1));
-  d.custom = s.custom || {}; if (s.maxTemplates) d.maxTemplates = s.maxTemplates; if (s.warmupDefault) d.warmupDefault = s.warmupDefault; if (s.qMarked) d.qMarked = true; if (Array.isArray(s.bands) && s.bands.length) d.bands = s.bands;
+  d.custom = s.custom || {}; d.alts = s.alts || {}; if (s.maxTemplates) d.maxTemplates = s.maxTemplates; if (s.warmupDefault) d.warmupDefault = s.warmupDefault; if (s.qMarked) d.qMarked = true; if (Array.isArray(s.bands) && s.bands.length) d.bands = s.bands;
   d.noArchive = noArchive;
   migrate(d);
   return d;
@@ -106,13 +106,15 @@ function rowsOf(d) {
     for (const [ex, m] of Object.entries(c.maxes || {})) out.max[c.id + "|" + ex] = { client_id: c.id, ex, rm5: m.rm5 ?? null, rm1: m.rm1 ?? null, target: m.target ?? null, pending: m.pending || null };
   }
   for (const p of d.programs) {
-    const used = new Set((p.days || []).flatMap((x) => (x.blocks || []).map((b) => b.ex)));
-    const data = { ...p, warmupDefault: d.warmupDefault, bands: d.bands, exercises: Object.fromEntries(Object.entries(d.custom || {}).filter(([id]) => used.has(id))) };
+    const used = new Set((p.days || []).flatMap((x) => (x.blocks || []).flatMap((b) => [b.ex, ...Object.values(b.exw || {})])));
+    const alts = Object.fromEntries([...used].filter((id) => ((d.alts || {})[id] || []).length).map((id) => [id, d.alts[id]]));
+    for (const xs of Object.values(alts)) for (const x of xs) used.add(x);
+    const data = { ...p, warmupDefault: d.warmupDefault, bands: d.bands, alts, exercises: Object.fromEntries(Object.entries(d.custom || {}).filter(([id]) => used.has(id))) };
     delete data.clientId; delete data.template; delete data._at;
     out.prog[p.id] = { id: p.id, client_id: p.template ? null : p.clientId || null, name: p.name || "", data };
   }
   for (const [cid, days] of Object.entries(d.dayNotes || {})) for (const [day, note] of Object.entries(days)) if (note) out.day[cid + "|" + day] = { client_id: cid, day, note };
-  out.set.coach = { key: "coach", data: { custom: d.custom || {}, maxTemplates: d.maxTemplates || [], warmupDefault: d.warmupDefault, qMarked: !!d.qMarked, bands: d.bands } };
+  out.set.coach = { key: "coach", data: { custom: d.custom || {}, alts: d.alts || {}, maxTemplates: d.maxTemplates || [], warmupDefault: d.warmupDefault, qMarked: !!d.qMarked, bands: d.bands } };
   return out;
 }
 const hashRows = (r) => Object.fromEntries(Object.entries(r).map(([k, m]) => [k, Object.fromEntries(Object.entries(m).map(([id, v]) => [id, Cloud.hash(v)]))]));
@@ -369,7 +371,7 @@ const rxStr = (e) => (typeof e.rx === "string" ? e.rx : e.rx ? P.prescriptionTex
 // What a coach should notice in a finished workout: PRs and new maxes, missed reps or sets, pain.
 const PAIN = /\b(pain|painful|hurt|hurts|hurting|tweak|tweaked|injur|sharp|pinch|strain|sore knee|sore back|sore shoulder)/i;
 function logFlags(l) {
-  const f = { pr: [...(l.prs || []), ...(l.maxes || []).map((m) => `New 5RM: ${m.name || exMeta(m.ex).name} ${m.rm5}`)], missed: [], pain: [] };
+  const f = { pr: [...(l.prs || []), ...(l.maxes || []).map((m) => `New 5RM: ${m.name || exMeta(m.ex).name} ${m.rm5}`)], missed: [], pain: [], swap: (l.exercises || []).filter((e) => e.subFor).map((e) => `${exMeta(e.ex).name} instead of ${exMeta(e.subFor).name}`) };
   for (const e of l.exercises || []) {
     const name = exMeta(e.ex).name, rx = e.rx && typeof e.rx === "object" ? e.rx : null;
     const want = rx && rx.groups ? rx.groups.reduce((n, g) => n + g.sets, 0) : e.rxSets || 0;
@@ -381,7 +383,7 @@ function logFlags(l) {
     if (e.question && PAIN.test(e.answer || "")) f.pain.push(`${name}: “${e.answer}”`);
   }
   if (PAIN.test(l.note || "")) f.pain.push(`“${l.note}”`);
-  f.any = f.pr.length + f.missed.length + f.pain.length > 0;
+  f.any = f.pr.length + f.missed.length + f.pain.length + f.swap.length > 0;
   return f;
 }
 function logCardHTML(l, showClient) {
@@ -414,10 +416,10 @@ async function sendWorkoutComment(lid) {
 function logCardInner(l, showClient) {
   const f = logFlags(l), c = client(l.clientId);
   return `<article class="panel wcard${f.pain.length ? " has-pain" : ""}"><div class="hd"><b>${showClient && c ? `<a href="#client-${c.id}">${esc(c.name)}</a> · ` : ""}${esc(l.name)}</b><span class="sub">${dateLabel(l.date)}${l.recordedBy ? ` · recorded by ${esc(l.recordedBy)}` : ""}${l.minutes ? ` · ${l.minutes} min` : ""}${l.volume ? ` · ${l.volume.toLocaleString()} lb lifted` : ""}</span></div>
-    ${f.any ? `<div class="flags">${f.pr.map((x) => `<span class="flag pr">PR · ${esc(x)}</span>`).join("")}${f.missed.map((x) => `<span class="flag miss">Missed · ${esc(x)}</span>`).join("")}${f.pain.map((x) => `<span class="flag pain">Pain · ${esc(x)}</span>`).join("")}</div>` : ""}
+    ${f.any ? `<div class="flags">${f.pr.map((x) => `<span class="flag pr">PR · ${esc(x)}</span>`).join("")}${f.missed.map((x) => `<span class="flag miss">Missed · ${esc(x)}</span>`).join("")}${f.pain.map((x) => `<span class="flag pain">Pain · ${esc(x)}</span>`).join("")}${f.swap.map((x) => `<span class="flag swap">Swapped · ${esc(x)}</span>`).join("")}</div>` : ""}
     ${l.note ? `<div class="cnote">“${esc(l.note)}”</div>` : ""}
     ${(() => { const fc = MS.list.filter((m) => m.workout_id === l.id && m.video_path); return fc.length ? `<a class="fcl" href="#client-${l.clientId}" data-act="open-conv" data-c="${l.clientId}">🎥 ${fc.length === 1 ? "Form-check video" : fc.length + " form-check videos"}${fc[0].ex ? ` · ${esc(exMeta(fc[0].ex).name)}` : ""}: open in messages</a>` : ""; })()}
-    ${(l.exercises || []).map((e) => e.question ? `<div class="wex q"><span><b>${esc(exMeta(e.ex).name || e.name)}</b></span><span class="cnote">“${esc(e.answer || "")}”</span></div>` : `<div class="wex"><span><b>${esc(exMeta(e.ex).name)}</b>${showClient ? "" : `<br><span class="rx">${esc(rxStr(e))}</span>`}</span><span class="num">${esc(setsText(e, l.units))}${e.note ? `<div class="cnote" style="margin-top:6px">“${esc(e.note)}”</div>` : ""}</span></div>`).join("")}
+    ${(l.exercises || []).map((e) => e.question ? `<div class="wex q"><span><b>${esc(exMeta(e.ex).name || e.name)}</b></span><span class="cnote">“${esc(e.answer || "")}”</span></div>` : `<div class="wex"><span><b>${esc(exMeta(e.ex).name)}</b>${e.subFor ? ` <span class="sub">(instead of ${esc(exMeta(e.subFor).name)})</span>` : ""}${showClient ? "" : `<br><span class="rx">${esc(rxStr(e))}</span>`}</span><span class="num">${esc(setsText(e, l.units))}${e.note ? `<div class="cnote" style="margin-top:6px">“${esc(e.note)}”</div>` : ""}</span></div>`).join("")}
     ${workoutThreadHTML(l)}
   </article>`;
 }
@@ -484,8 +486,8 @@ function calendarHTML(c) {
     }
     cells.push(`<div class="cday${inMonth ? "" : " out"}${k === today ? " today" : ""}" data-date="${k}"><div class="cd-hd"><span>${d.getDate()}</span>${getClip() ? `<button class="pastebtn" data-act="cal-paste" data-c="${c.id}" data-d="${k}" title="Paste the copied workouts starting on this day">Paste</button>` : ""}<button class="flagbtn${notes[k] ? " on" : ""}" data-act="daynote" data-c="${c.id}" data-d="${k}" title="${notes[k] ? esc(notes[k]) : "Add a private note (only coaches see it)"}" aria-label="Private note for ${k}">⚑</button></div>
       ${items.map((it) => `<div class="cw ${it.status}${it.drag ? " drag" : ""}${UI.calSelMode && it.drag && (UI.calSel || new Set()).has(it.drag) ? " picked" : ""}"${it.drag && UI.calSelMode ? ` data-act="cal-sel" data-k="${it.drag}" tabindex="0" role="checkbox" aria-checked="${(UI.calSel || new Set()).has(it.drag)}" title="Select to move"` : it.drag ? ` draggable="true" data-drag="${it.drag}" data-act="wk-open" data-c="${c.id}" tabindex="0" role="button" title="Click to see and change this workout. Drag to move it."` : it.log ? ` data-act="log-open" data-l="${esc(it.log.id)}" tabindex="0" role="button" title="See what was logged"` : ""}><b>${UI.calSelMode && it.drag ? `<span class="selbox" aria-hidden="true">${(UI.calSel || new Set()).has(it.drag) ? "☑" : "☐"}</span> ` : ""}${esc(it.title)}${it.moved ? ` <span class="moved" title="Moved from its usual day">↷</span>` : ""}</b>${it.prog ? `<div class="cwp" title="Program">${esc(it.prog)}</div>` : ""}${it.planned ? `<div class="cwn">Done here · planned ${esc(dateLabel(it.planned + "T12:00:00").replace(/,.*$/, ""))} ${Number(it.planned.slice(8))}</div>` : ""}${it.drag ? `<button class="cw-x" data-act="wk-off" data-drag="${it.drag}" title="Remove from calendar" aria-label="Remove ${esc(it.title)} from the calendar">×</button>` : ""}${it.note ? `<div class="cwn">${esc(it.note)}</div>` : ""}
-        ${it.log ? (it.log.exercises || []).map((e) => e.question ? `<div class="cx"><span class="ck y">?</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub">“${esc((e.answer || "").slice(0, 60))}${(e.answer || "").length > 60 ? "…" : ""}”</span></span></div>` : `<div class="cx"><span class="ck ${(e.sets || []).length ? "y" : "n"}">${(e.sets || []).length ? "✓" : "✗"}</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub num">${esc(setsText(e, it.log.units) || "–")}</span></span></div>`).join("")
-          : (it.rx || []).map((x) => `<div class="cx"><span class="ck">${it.status === "missed" ? "✗" : "·"}</span><span>${esc(exMeta(x.ex).name)}</span></div>`).join("")}</div>`).join("")}
+        ${it.log ? (it.log.exercises || []).map((e) => e.question ? `<div class="cx"><span class="ck y">?</span><span>${esc(exMeta(e.ex).name)}<br><span class="sub">“${esc((e.answer || "").slice(0, 60))}${(e.answer || "").length > 60 ? "…" : ""}”</span></span></div>` : `<div class="cx"><span class="ck ${(e.sets || []).length ? "y" : "n"}">${(e.sets || []).length ? "✓" : "✗"}</span><span>${esc(exMeta(e.ex).name)}${e.subFor ? ` <span class="sub">(instead of ${esc(exMeta(e.subFor).name)})</span>` : ""}<br><span class="sub num">${esc(setsText(e, it.log.units) || "–")}</span></span></div>`).join("")
+          : (it.rx || []).map((x) => `<div class="cx"><span class="ck">${it.status === "missed" ? "✗" : "·"}</span><span>${esc(exMeta(x.ex).name)}${x.subFor ? ` <span class="sub">(instead of ${esc(exMeta(x.subFor).name)})</span>` : ""}</span></div>`).join("")}</div>`).join("")}
     </div>`);
   }
   const label = first.toLocaleDateString(undefined, { month: "long", year: "numeric" });
@@ -631,7 +633,12 @@ async function mergeApply() {
   if (Object.keys(nm).length) db.custom[keep] = nm; else delete db.custom[keep];
   // 2. every reference moves to the kept exercise
   for (const p of progs) for (const d of p.days || []) for (const b of d.blocks || []) if (all.has(b.ex) && b.ex !== keep) b.ex = keep;
+  for (const p of db.programs) for (const d of p.days || []) for (const b of d.blocks || []) if (b.exw) for (const k of Object.keys(b.exw)) if (all.has(b.exw[k])) b.exw[k] = keep;
   for (const l of logs) for (const e of l.exercises || []) if (all.has(e.ex) && e.ex !== keep) { e.mergedFrom = e.ex; e.ex = keep; e.name = exMeta(keep).name; }
+  if (db.alts) { // approved alternatives follow the merge too
+    const na = {}; for (const [k, xs] of Object.entries(db.alts)) { const kk = all.has(k) ? keep : k; na[kk] = [...new Set([...(na[kk] || []), ...xs.map((x) => (all.has(x) ? keep : x))])].filter((x) => x !== kk); if (!na[kk].length) delete na[kk]; }
+    db.alts = na;
+  }
   for (const c of db.clients) {
     if (!c.maxes) continue; const have = M.ids.filter((id) => c.maxes[id]); if (!have.length) continue;
     const out = { ...(c.maxes[keep] || {}) };
@@ -674,7 +681,7 @@ function mergePanelHTML() {
     ${past.length ? `<h3>Past merges</h3>${past.map((b) => `<div class="mg-g"><span class="grow">${b.dups.map((id) => `“${esc(b.names[id])}”`).join(", ")} → “${esc(b.names[b.keep])}” <span class="sub">${esc(dateLabel(b.at))}${b.by ? " · " + esc(b.by) : ""}${b.undone ? " · undone" : ""}</span></span>${b.undone ? "" : `<button class="btn small ghost" data-act="mg-undo-key" data-key="${esc(b.key)}">Undo</button>`}</div>`).join("")}` : ""}
   </details>`;
 }
-function exUses(id) { return db.programs.filter((p) => (p.days || []).some((d) => (d.blocks || []).some((b) => b.ex === id))); }
+function exUses(id) { return db.programs.filter((p) => (p.days || []).some((d) => (d.blocks || []).some((b) => b.ex === id || Object.values(b.exw || {}).includes(id)))); }
 function exListHTML() {
   const q = (UI.exQ || "").trim().toLowerCase(), f = UI.exF || "all";
   if (f === "deleted") { const del = allEx(true).filter((m) => m.deleted).sort((a, b) => a.name.localeCompare(b.name));
@@ -751,6 +758,7 @@ function openExercise(id) {
   openModal(`<div class="row"><div class="grow"><div class="eyebrow">${esc(m.muscle || "Other")} · ${esc(m.kind || "other")}${mine ? " · added by coaches" : changed ? " · gym exercise, edited" : " · gym exercise"}</div><h2>${esc(m.name)}</h2></div><button class="btn small" data-act="mgw-show" title="Merge duplicates of this exercise into it">Merge…</button><button class="btn small ghost" data-act="modal-close">Close</button></div>
     ${v ? `<p><a href="${esc(v)}" target="_blank" rel="noopener">▶ Watch the video</a></p>` : `<p class="sub">No video yet. Add a YouTube link below.</p>`}
     <p class="sub">${used}</p>
+    <div class="alts" id="alts-box">${altsHTML(id)}</div>
     ${exFormHTML(form)}
     <div class="row"><button class="btn primary" data-act="ex-save" data-id="${esc(id)}">Save</button>${changed ? `<button class="btn" data-act="ex-reset" data-id="${esc(id)}">Reset to the original</button>` : ""}<span class="grow"></span>
       ${uses.length ? `<span class="sub">To delete it, take it out of those programs first.</span>` : `<button class="btn danger" data-act="ex-del" data-id="${esc(id)}">Delete</button>`}</div>
@@ -760,6 +768,13 @@ function openExercise(id) {
       <input class="in" id="mgw-q" type="search" autocomplete="off" placeholder="Search exercises to merge in" aria-label="Search exercises to merge in">
       <div id="mgw-body">${mgwBodyHTML()}</div>
     </details>`);
+}
+// Approved alternatives: clients may swap this exercise for one of these, for that one workout only.
+function altsHTML(id) {
+  const xs = (db.alts || {})[id] || [];
+  return `<div class="row"><b class="grow">Approved swaps</b><button class="btn small" data-act="alt-add" data-id="${esc(id)}">+ Add</button></div>
+    <p class="sub">${xs.length ? "Clients can swap to these in the app, for that one workout. Their log shows what they did instead." : "None yet. Add the exercises a client may do instead (e.g. when equipment is busy). Clients can only swap to ones on this list."}</p>
+    ${xs.length ? `<div class="mgw-sel">${xs.map((x) => `<button class="pill accent" data-act="alt-rm" data-id="${esc(id)}" data-x="${esc(x)}" title="Remove">${esc(exMeta(x).name)} ×</button>`).join("")}</div>` : ""}`;
 }
 // Merge from one exercise: search and tick the others, then the usual merge screen opens with this one kept.
 function mgwBodyHTML() {
@@ -1029,10 +1044,18 @@ function pickerHTML(q) {
       <div class="fields" style="grid-column:1/-1"><span class="sub">Client records:</span>${Object.entries(LIBR.FIELD_NAMES).map(([k, n]) => `<label><input type="checkbox" class="nx-f" value="${k}" ${k === "w" || k === "r" ? "checked" : ""}> ${n}</label>`).join("")}</div>
       <button class="btn primary" data-act="pick-new" style="grid-column:1/-1">Create and add</button></div>` : "");
 }
-function openPicker(mode) {
-  UI.picker = { mode, q: "" };
-  openModal(`<div class="row"><h2 class="grow">${mode === "add" ? "Add exercise" : "Change exercise"}</h2><button class="btn small ghost" data-act="modal-close">Close</button></div>
-    <input class="in" id="pick-q" placeholder="Search, or type a new exercise name (e.g. Yoke carry)" autocomplete="off">
+function openPicker(mode, extra) {
+  UI.picker = { mode, q: "", ...(extra || {}) };
+  const title = { add: "Add exercise", change: "Swap exercise", "sess-swap": "Swap for this workout only", alt: `Approved swap for ${extra && extra.exId ? exMeta(extra.exId).name : ""}` }[mode] || "Change exercise";
+  let scope = "";
+  if (mode === "change") {
+    const p = prog(cur()), src = p && p.clientId && p.from && prog(p.from);
+    if (src && src.template) scope = `<div class="cnote"><b>Where should this swap apply?</b><label class="fields"><input type="radio" name="pk-scope" value="client" checked> Only ${esc((client(p.clientId) || {}).name || "this client")}’s program (every week)</label><label class="fields"><input type="radio" name="pk-scope" value="both"> Also the saved program “${esc(src.name)}” (future assignments)</label><span class="sub">For one workout only, open that day from the calendar and use “Swap for this workout”.</span></div>`;
+    else if (p && p.template) scope = `<p class="sub">This changes the saved program. Clients who already have a copy keep theirs.</p>`;
+    else if (p) scope = `<p class="sub">This changes every week of this program. For one workout only, open that day from the calendar and use “Swap for this workout”.</p>`;
+  }
+  openModal(`<div class="row"><h2 class="grow">${esc(title)}</h2><button class="btn small ghost" data-act="modal-close">Close</button></div>
+    ${scope}<input class="in" id="pick-q" placeholder="Search, or type a new exercise name (e.g. Yoke carry)" autocomplete="off">
     <div class="picklist" id="pick-list">${pickerHTML("")}</div>`);
   setTimeout(() => $("#pick-q")?.focus(), 30);
 }
@@ -1193,9 +1216,9 @@ function sessionHTML(drag) {
   const inDay = (b) => { const c = ((b.weeks || [])[w] || "").trim(); return c && !/^(skip|off|none|n\/a|-+|—)$/i.test(c); };
   const hidden = day.blocks.filter((b) => !inDay(b)).length;
   const box = (b, bi) => {
-    const cell = (b.weeks || [])[w] || "", m = exMeta(b.ex), lab = labels[bi];
-    return `<div class="sess-ex${cell.trim() ? "" : " off"}"><div class="row"><b class="grow">${lab ? `<span class="glabel">${esc(lab.label)}</span> ` : ""}${esc(m.name)}</b>${b.rest ? `<span class="sub">rest ${mmss(b.rest)}</span>` : ""}</div>
-      ${exHistBox(p.clientId, b.ex)}
+    const cell = (b.weeks || [])[w] || "", sw = b.exw && b.exw[w] && b.exw[w] !== b.ex ? b.exw[w] : null, m = exMeta(sw || b.ex), lab = labels[bi];
+    return `<div class="sess-ex${cell.trim() ? "" : " off"}"><div class="row"><b class="grow">${lab ? `<span class="glabel">${esc(lab.label)}</span> ` : ""}${esc(m.name)}${sw ? ` <span class="sub">(instead of ${esc(exMeta(b.ex).name)})</span>` : ""}</b>${b.rest ? `<span class="sub">rest ${mmss(b.rest)}</span>` : ""}${sw ? `<button class="btn small ghost" data-act="sess-unswap" data-bi="${bi}">Undo swap</button>` : ""}<button class="btn small ghost" data-act="sess-swap" data-bi="${bi}" title="Do a different exercise on this day only">⇄ Swap for this workout</button></div>
+      ${exHistBox(p.clientId, sw || b.ex)}
       <textarea class="in sess-line" data-sess="${bi}" rows="4" placeholder="e.g. 3x5 @80% · 4x8 @135 · 3x10 @RPE8 · blank = not this day">${esc(cell)}</textarea>
       <div id="ss-${bi}">${setsFor(cell, b.ex, c, b, p, bi)}</div></div>`;
   };
@@ -1215,7 +1238,7 @@ function previewApp(cid) {
   const c = client(cid), today = todayISO(), progs = programsOf(cid);
   const pick = appProgram(cid);
   const maxes = {}; for (const [ex, m] of Object.entries(c.maxes || {})) { const o = {}; for (const k of ["rm5", "rm1", "target"]) if (m[k] > 0) o[k] = +m[k]; maxes[ex] = o; }
-  const asApp = (pr) => { const used = new Set(pr.days.flatMap((d) => d.blocks.map((b) => b.ex))), o = { ...clone(pr), _at: pr._at, warmupDefault: db.warmupDefault, bands: db.bands, exercises: Object.fromEntries(Object.entries(db.custom).filter(([id]) => used.has(id))), maxes, sample: false, cloud: true }; delete o.clientId; delete o.template; return o; };
+  const asApp = (pr) => { const used = new Set(pr.days.flatMap((d) => d.blocks.flatMap((b) => [b.ex, ...Object.values(b.exw || {})]))), alts = Object.fromEntries([...used].filter((id) => ((db.alts || {})[id] || []).length).map((id) => [id, db.alts[id]])); for (const xs of Object.values(alts)) for (const x of xs) used.add(x); const o = { ...clone(pr), alts, _at: pr._at, warmupDefault: db.warmupDefault, bands: db.bands, exercises: Object.fromEntries(Object.entries(db.custom).filter(([id]) => used.has(id))), maxes, sample: false, cloud: true }; delete o.clientId; delete o.template; return o; };
   const program = pick ? asApp(pick) : null, programs = progs.map(asApp); // the app lists every program; this one opens first
   const workouts = logsOf(cid).map((l) => { const w = { ...l }; delete w.clientId; return w; });
   try { localStorage.setItem("ppc1.preview", JSON.stringify({ name: c.name, units: "lb", program, programs, workouts })); } catch { toast("Couldn’t open the preview in this browser."); return; }
@@ -1672,6 +1695,11 @@ document.addEventListener("click", (ev) => {
     case "b-rm": undoSnap = clone(p); day.blocks.splice(+t.dataset.b, 1); save(); route(); toast("Exercise removed.", { act: "undo", label: "Undo" }); break;
     case "ex-settings": openSettings(+t.dataset.b); break;
     case "ex-change": { const bi = UI.editing; openPicker("change"); UI.picker.bi = bi; break; }
+    case "sess-swap": { const drag = UI.sess; if (!drag) break; openPicker("sess-swap", { drag, bi: +t.dataset.bi }); break; }
+    case "sess-unswap": { const drag = UI.sess, [spid, sws, sdid] = drag.split("|"), sp = prog(spid), sd = sp && sp.days.find((x) => x.id === sdid), b = sd && sd.blocks[+t.dataset.bi]; if (!b || !b.exw) break;
+      delete b.exw[sws]; if (!Object.keys(b.exw).length) delete b.exw; save(); route(); $("#sess-box").innerHTML = sessionHTML(drag); toast("Swap undone."); break; }
+    case "alt-add": openPicker("alt", { exId: t.dataset.id }); break;
+    case "alt-rm": { const id = t.dataset.id; db.alts = db.alts || {}; db.alts[id] = (db.alts[id] || []).filter((x) => x !== t.dataset.x); if (!db.alts[id].length) delete db.alts[id]; save(); $("#alts-box").innerHTML = altsHTML(id); break; }
     case "modal-close": case "modal-bg": closeModal(); route(); break;
     case "pick": case "pick-new": {
       let id = t.dataset.id;
@@ -1682,6 +1710,17 @@ document.addEventListener("click", (ev) => {
         db.custom[id] = { id, name, muscle: $("#nx-muscle").value.trim() || "Other", kind: $("#nx-kind").value.trim() || "other", track: "wr", fields: fields.length ? fields : ["w", "r"], video: $("#nx-video").value.trim() };
       }
       const pk = UI.picker;
+      if (pk.mode === "alt") { const k = pk.exId; if (id === k) { toast("That’s the same exercise."); break; } db.alts = db.alts || {}; db.alts[k] = [...new Set([...(db.alts[k] || []), id])]; save(); closeModal(); openExercise(k); setTimeout(() => $("#alts-box")?.scrollIntoView({ block: "center" }), 30); toast(`${exMeta(id).name} added as a swap.`); break; }
+      if (pk.mode === "sess-swap") {
+        const [spid, sws, sdid] = pk.drag.split("|"), sp = prog(spid), sd = sp && sp.days.find((x) => x.id === sdid), b = sd && sd.blocks[pk.bi]; if (!b) break;
+        if (id === b.ex) delete (b.exw || {})[sws]; else b.exw = { ...(b.exw || {}), [sws]: id };
+        if (b.exw && !Object.keys(b.exw).length) delete b.exw;
+        save(); closeModal(); route(); UI.sess = pk.drag; openModal(`<div id="sess-box">${sessionHTML(pk.drag)}</div>`); toast(`Swapped for week ${+sws + 1} only.`); break;
+      }
+      if (pk.mode === "change") {
+        const old = day.blocks[pk.bi].ex, both = document.querySelector('input[name="pk-scope"]:checked')?.value === "both";
+        if (both) { const src = prog(p.from), sb = src && src.days.flatMap((x) => x.blocks).find((x) => x.id === day.blocks[pk.bi].id && x.ex === old); if (sb) { sb.ex = id; sb.fields = db.custom[id] && db.custom[id].fields || null; if (db.custom[id] && db.custom[id].video) sb.video = db.custom[id].video; } else toast("Couldn’t find it in the saved program, so only this client’s copy changed."); }
+      }
       if (pk.mode === "change") { const b = day.blocks[pk.bi]; b.ex = id; b.fields = db.custom[id] && db.custom[id].fields || null; if (db.custom[id] && db.custom[id].video && !b.video) b.video = db.custom[id].video; save(); closeModal(); route(); openSettings(pk.bi); break; }
       const nb = { id: uid("b"), ex: id, group: null, rest: 0, note: "", video: (db.custom[id] && db.custom[id].video) || "", fields: (db.custom[id] && db.custom[id].fields) || null, format: null, warmupSets: false, weeks: Array(p.weeks).fill("") };
       day.blocks.push(nb); save(); closeModal(); route();

@@ -128,6 +128,7 @@ td.cell.off { background: color-mix(in srgb, var(--sunken) 55%, transparent); }
 .flag.pr { background: var(--accent); color: var(--accent-ink); }
 .flag.miss { background: color-mix(in srgb, var(--muted) 22%, transparent); color: var(--ink); }
 .flag.pain { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
+.flag.swap { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--ink); }
 .wcard.has-pain { border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); }
 .wcard .hd b a { text-decoration-color: var(--accent); }
 

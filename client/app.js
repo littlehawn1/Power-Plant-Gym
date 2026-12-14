@@ -2,7 +2,7 @@
    Data lives on the phone and syncs to the client's account in the gym's Supabase project (see "Account + sync"). */
 (() => {
 "use strict";
-const APP_VERSION = "0.13.7";
+const APP_VERSION = "0.13.8";
 const PP = window.PPProgram;
 const APP_NAME = "Power Plant";
 
@@ -510,7 +510,7 @@ function saveEdit(a) {
   const exercises = a.items.filter((it) => (it.q ? (it.answer || "").trim() : it.sets.some((x) => x.done))).map((it) => {
     const e = getEx(it.ex);
     if (it.q) return { ex: it.ex, name: e.name, kind: "question", question: true, answer: it.answer.trim(), sets: [] };
-    return { ex: it.ex, name: e.name, kind: e.kind, muscle: e.muscle, track: e.track, repsMin: e.repsMin, repsMax: e.repsMax, rx: it.rx || null, group: it.group || null, fields: it.fields || null, note: it.note || "", sets: it.sets.filter((x) => x.done).map(({ done, ...x }) => x) };
+    return { ex: it.ex, ...(it.subFor ? { subFor: it.subFor } : {}), name: e.name, kind: e.kind, muscle: e.muscle, track: e.track, repsMin: e.repsMin, repsMax: e.repsMax, rx: it.rx || null, group: it.group || null, fields: it.fields || null, note: it.note || "", sets: it.sets.filter((x) => x.done).map(({ done, ...x }) => x) };
   });
   const w = { ...old, units: S.state.units, note: a.note || "", exercises, edited: new Date().toISOString() };
   w.volume = Math.round(exercises.reduce((n, ex) => n + ex.sets.filter((x) => x.t !== "w").reduce((m, x) => m + (+x.w || 0) * (+x.r || 0), 0), 0));
@@ -551,7 +551,7 @@ function finishWorkout() {
     exercises: a.items.filter((it) => (it.q ? (it.answer || "").trim() : it.sets.some((x) => x.done))).map((it) => {
       const e = getEx(it.ex);
       if (it.q) return { ex: it.ex, name: e.name, kind: "question", question: true, answer: it.answer.trim(), sets: [] };
-      return { ex: it.ex, name: e.name, kind: e.kind, muscle: e.muscle, track: e.track, repsMin: e.repsMin, repsMax: e.repsMax, rx: it.rx || null, group: it.group || null, fields: it.fields || null, note: it.note || "", sets: it.sets.filter((x) => x.done).map(({ done, ...x }) => x) };
+      return { ex: it.ex, ...(it.subFor ? { subFor: it.subFor } : {}), name: e.name, kind: e.kind, muscle: e.muscle, track: e.track, repsMin: e.repsMin, repsMax: e.repsMax, rx: it.rx || null, group: it.group || null, fields: it.fields || null, note: it.note || "", sets: it.sets.filter((x) => x.done).map(({ done, ...x }) => x) };
     }),
   };
   // A new 5-rep max is saved straight away. The target max it suggests (5RM ÷ 0.83, rounded up) waits for the coach.
@@ -784,7 +784,7 @@ function rxEntry(it) {
       if (fields.includes("h")) x.h = 0;
       sets.push(x);
     }
-    const entry = { ex: it.ex, note: "", rx: it, group: it.group || null, fields, sets };
+    const entry = { ex: it.ex, ...(it.subFor ? { subFor: it.subFor } : {}), note: "", rx: it, group: it.group || null, fields, sets };
     if (entry.sets.some((x) => x.top)) for (const x of entry.sets) if (x.top) x.w = "";
     if ((it.warmupSets || (it.warmup && !/^\s*(none|no|off|skip)\s*$/i.test(it.warmup))) && fields.includes("w")) entry.sets.unshift(...warmupSets(entry));
     return entry;
@@ -1194,13 +1194,33 @@ function barPicker(it, e, topW) {
 function exHeadHTML(it, ei, e, lab) {
   const pin = S.state.exNotes[it.ex];
   return `<div class="kind">${lab ? `<span class="glabel">${esc(lab)}</span> ` : ""}${esc(e.muscle)} · ${esc(e.kind)}</div><button class="ex-name-btn" data-act="info" data-id="${esc(it.ex)}" aria-label="How to do ${esc(e.name)}, history and notes"><span class="ex-name">${esc(e.name)}</span></button><button class="res-btn" data-act="info" data-id="${esc(it.ex)}" aria-label="${esc(e.name)}: how-to video, your history and notes"><span class="res-play" aria-hidden="true">▶</span> How-to · History · Notes</button>
+    ${it.subFor ? `<div class="swapped">Swapped · instead of ${esc(getEx(it.subFor).name)}</div>` : ""}
     ${it.rx ? `<div class="ex-scheme rx-line">Coach: ${PP.richText(rxText(it.rx, !!lab))}</div>${it.rx.note ? `<div class="rx-note">${PP.richText(it.rx.note)}</div>` : ""}` : `<div class="ex-scheme">${esc(schemeLabel(e))}${e.track === "wr" ? " reps" : ""}${e.fails ? ` · <span style="color:var(--warn)">${e.fails} prior miss${e.fails > 1 ? "es" : ""}</span>` : ""}</div>`}
     ${pin ? `<button class="pin" data-act="info" data-id="${esc(it.ex)}" data-tab="notes"><b>My note:</b> ${esc(pin)}</button>` : ""}`;
+}
+// Exercises the coach approved instead of this one (from the gym's list, sent with each program).
+function altsOf(id) {
+  const out = new Set(); for (const p of [...(S.programs || []), S.program]) for (const x of ((p && p.alts) || {})[id] || []) if (x !== id && getEx(x)) out.add(x);
+  return [...out];
+}
+function swapTo(ei, x) {
+  const a = S.state.active, it = a && a.items[ei]; if (!it || !it.rx || it.sets.some((y) => y.done)) return;
+  const orig = it.subFor || it.ex, rx = { ...it.rx, ex: x, ...(x === orig ? {} : { fields: null, video: "" }) };
+  const entry = rxEntry(x === orig ? (it.rxOrig || rx) : rx);
+  if (x !== orig) { entry.subFor = orig; entry.rxOrig = it.rxOrig || it.rx; }
+  entry.note = it.note || ""; entry.group = it.group || null; a.items[ei] = entry;
+  S.ui.swap = null; saveState(); render(); toast(x === orig ? `Back to ${getEx(x).name}.` : `Swapped to ${getEx(x).name} for this workout.`);
 }
 function exToolsHTML(a, ei, it, e, lab) {
   if (S.ui.confirm === "rm:" + ei) return `<div class="ex-tools"><span class="sub grow">Remove ${lab ? esc(lab) + " " : ""}from this workout?</span><button class="btn small ghost" data-act="confirm-no">Keep</button><button class="btn small danger" data-act="rm-yes" data-i="${ei}">Remove</button></div>`;
   const linked = !!(a.items[ei + 1] && it.group && a.items[ei + 1].group === it.group), noteOpen = S.ui.note === ei || it.note;
-  return `<div class="ex-tools">${lab ? `<span class="glabel">${esc(lab)}</span>` : ""}<button class="btn small ghost" data-act="set-add" data-i="${ei}">+ Set</button><button class="btn small ghost" data-act="set-rm" data-i="${ei}" ${it.sets.length <= 1 ? "disabled" : ""}>− Set</button>${e.kind === "barbell" && e.track === "wr" && !it.sets.some((x) => x.t === "w") ? `<button class="btn small ghost" data-act="warmups" data-i="${ei}">Warm-ups</button>` : ""}${noteOpen ? "" : `<button class="btn small ghost" data-act="note" data-i="${ei}">Note</button>`}${!it.rx && a.items[ei + 1] && !a.items[ei + 1].rx ? `<button class="btn small ghost" data-act="link" data-i="${ei}">${linked ? "Unlink" : "Superset ↓"}</button>` : ""}${ei > 0 && !lab ? `<button class="icon-btn" data-act="a-up" data-i="${ei}" aria-label="Move up">▲</button>` : ""}<span class="grow"></span><button class="btn small ghost" data-act="rm" data-i="${ei}">Remove</button></div>
+  const alts = it.rx ? altsOf(it.subFor || it.ex) : [];
+  if (S.ui.swap === ei && alts.length) {
+    const orig = it.subFor || it.ex, opts = [...(it.subFor ? [orig] : []), ...alts.filter((x) => x !== it.ex)];
+    return `<div class="ex-tools swap-list"><span class="sub" style="flex-basis:100%">${it.sets.some((x) => x.done) ? "Swap before you log a set. To change now, untick its sets first." : `Your coach approved these instead of ${esc(getEx(orig).name)}. Only this workout changes.`}</span>
+      ${it.sets.some((x) => x.done) ? "" : opts.map((x) => `<button class="btn small" data-act="swap-to" data-i="${ei}" data-x="${esc(x)}">${x === orig ? "Back to " : ""}${esc(getEx(x).name)}</button>`).join("")}<button class="btn small ghost" data-act="swap-close">Cancel</button></div>`;
+  }
+  return `<div class="ex-tools">${lab ? `<span class="glabel">${esc(lab)}</span>` : ""}${alts.length ? `<button class="btn small ghost" data-act="swap-open" data-i="${ei}" title="Do an exercise your coach approved instead">⇄ Swap</button>` : ""}<button class="btn small ghost" data-act="set-add" data-i="${ei}">+ Set</button><button class="btn small ghost" data-act="set-rm" data-i="${ei}" ${it.sets.length <= 1 ? "disabled" : ""}>− Set</button>${e.kind === "barbell" && e.track === "wr" && !it.sets.some((x) => x.t === "w") ? `<button class="btn small ghost" data-act="warmups" data-i="${ei}">Warm-ups</button>` : ""}${noteOpen ? "" : `<button class="btn small ghost" data-act="note" data-i="${ei}">Note</button>`}${!it.rx && a.items[ei + 1] && !a.items[ei + 1].rx ? `<button class="btn small ghost" data-act="link" data-i="${ei}">${linked ? "Unlink" : "Superset ↓"}</button>` : ""}${ei > 0 && !lab ? `<button class="icon-btn" data-act="a-up" data-i="${ei}" aria-label="Move up">▲</button>` : ""}<span class="grow"></span><button class="btn small ghost" data-act="rm" data-i="${ei}">Remove</button></div>
     ${noteOpen ? `<textarea class="ex-note" data-note="${ei}" rows="1" placeholder="Note for this workout: how it felt, form, pain…" aria-label="Note for ${esc(e.name)}">${esc(it.note)}</textarea>` : ""}`;
 }
 const TIME_HINT = `<p class="note timehint">Time: type seconds (e.g. 30) or m:ss (1:30).</p>`;
@@ -1398,7 +1418,7 @@ function doneBlocksHTML(w, opts = {}) {
     const e = { ...wEx(raw, w), rx: raw.rx || null }, warm = e.sets.filter((x) => x.t === "w"), work = e.sets.filter((x) => x.t !== "w"), why = planDiff(e);
     const rows = PP.groupSets(work.map((x) => setText(e, x))), r = (opts.results || []).find((x) => x.ex === raw.ex);
     return `<div class="dw-ex${why.length ? " diff" : ""}">
-      <div class="dw-top"><b class="dw-name">${raw.group ? `<span class="glabel">${esc(String(raw.group))}</span> ` : ""}${esc(e.name)}</b>${why.length ? `<span class="pill chg">Changed</span>` : e.rx ? `<span class="pill good">As planned</span>` : ""}</div>
+      <div class="dw-top"><b class="dw-name">${raw.group ? `<span class="glabel">${esc(String(raw.group))}</span> ` : ""}${esc(e.name)}${raw.subFor ? ` <span class="sub">(instead of ${esc(getEx(raw.subFor).name)})</span>` : ""}</b>${why.length ? `<span class="pill chg">Changed</span>` : e.rx ? `<span class="pill good">As planned</span>` : ""}</div>
       ${e.rx ? `<div class="dw-plan"><div class="dw-k">Planned</div><div class="dw-txt">${PP.richText(rxText(e.rx))}</div>${e.rx.note ? `<div class="dw-txt rx-note">${PP.richText(e.rx.note)}</div>` : ""}</div>` : ""}
       <div class="dw-did"><div class="dw-k">Did</div>${rows.length ? `<ul class="dw-sets">${rows.map((x) => `<li class="num">${esc(x)}</li>`).join("")}</ul>` : `<span class="sub">No sets logged</span>`}${warm.length ? `<div class="sub dw-warm">Warm-up: ${esc(PP.groupSets(warm.map((x) => setText(e, x))).join(", "))}</div>` : ""}</div>
       ${why.length ? `<div class="dw-why">${esc(why.join(" · "))}</div>` : ""}${r && !raw.rx ? outcomePill(r, e) : ""}${e.note ? `<div class="sub dw-txt">Your note: “${esc(e.note)}”</div>` : ""}
@@ -1588,7 +1608,7 @@ function renderHistory() {
     const lines = (w.exercises || []).map((raw) => {
       const e = wEx(raw, w);
       const sets = PP.groupSets(e.sets.map((x) => { const t = setText(e, x); return x.t === "w" ? `<span class="sub">${esc(t)}</span>` : e.track === "wr" && x.r < e.repsMin ? `<span class="x">${esc(t)}</span>` : esc(t); })).join(", ");
-      return `<div class="log-line" style="grid-template-columns:minmax(0,1fr)"><span><b>${esc(e.name)}</b> <span class="reps">${sets}</span>${e.note ? `<br><span class="sub">“${esc(e.note)}”</span>` : ""}</span></div>`;
+      return `<div class="log-line" style="grid-template-columns:minmax(0,1fr)"><span><b>${esc(e.name)}</b>${raw.subFor ? ` <span class="sub">(instead of ${esc(getEx(raw.subFor).name)})</span>` : ""} <span class="reps">${sets}</span>${e.note ? `<br><span class="sub">“${esc(e.note)}”</span>` : ""}</span></div>`;
     }).join("");
     const confirming = S.ui.confirm === "del:" + w.id;
     return `<div class="log-item"><div class="hd"><b>${esc(wName(w))}</b><span class="sub">${dateLabel(w.date)}${w.minutes ? ` · ${w.minutes} min` : ""}</span></div>${lines}${w.note ? `<span class="sub">Note: ${esc(w.note)}</span>` : ""}
@@ -1803,6 +1823,9 @@ document.addEventListener("click", async (ev) => {
       startCoachDay(+b.dataset.w, +b.dataset.d); break; }
     case "coach-pick": location.search = "?coach=" + encodeURIComponent(b.dataset.c); break;
     case "prog-sample": S.program = PPSample.program(); try { localStorage.removeItem("pp1.program"); } catch {} toast("Back to the sample program."); render(); break;
+    case "swap-open": S.ui.swap = +b.dataset.i; render(); break;
+    case "swap-close": S.ui.swap = null; render(); break;
+    case "swap-to": swapTo(+b.dataset.i, b.dataset.x); break;
     case "prog-open": if (S.state.active && S.state.active.prog && S.state.active.prog.id !== b.dataset.id) { S.ui.progOpen = true; S.ui.peek = b.dataset.id; } else { useProgram(b.dataset.id); S.ui.progOpen = true; S.ui.peek = null; } render(); window.scrollTo(0, 0); break;
     case "prog-list": S.ui.progOpen = false; S.ui.peek = null; render(); window.scrollTo(0, 0); break;
     case "start-other": if (S.state.active) break; if (useProgram(b.dataset.id)) startCoachDay(+b.dataset.w, +b.dataset.d); break;
