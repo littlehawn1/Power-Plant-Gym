@@ -410,3 +410,12 @@ body { font-variant-numeric: tabular-nums; }
 .tc-e { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
 .tc-raw { white-space: pre-wrap; word-break: break-word; }
 @media (max-width: 700px) { .tc-e, .tc-row { grid-template-columns: 1fr; } }
+/* Upload program */
+.up-bad { background: color-mix(in srgb, var(--bad) 12%, transparent); border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius: 10px; padding: 10px 14px; }
+.up-warn { background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+.up-list { margin: 6px 0 0; padding-left: 20px; font-size: 14px; }
+.up-list li { margin: 3px 0; }
+.up-day { background: var(--sunken); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+.up-grid { display: grid; gap: 6px 10px; margin-top: 8px; font-size: 13px; overflow-x: auto; }
+.up-cell { white-space: pre-wrap; word-break: break-word; }
+.up-cell.raw { background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 6px; padding: 0 4px; }

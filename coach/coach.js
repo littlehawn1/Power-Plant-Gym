@@ -900,7 +900,7 @@ function renderSettings() {
 function renderTemplates() {
   setNav("templates");
   const t = db.programs.filter((p) => p.template);
-  $("#view").innerHTML = `<div class="row"><div class="grow"><div class="eyebrow">Reusable programs you can copy to any client</div><h1>Saved programs</h1></div><label class="btn" style="cursor:pointer">Import programs file<input type="file" id="tplfile" accept=".json,application/json" hidden></label><button class="btn primary" data-act="tpl-new">+ New saved program</button></div>
+  $("#view").innerHTML = `<div class="row"><div class="grow"><div class="eyebrow">Reusable programs you can copy to any client</div><h1>Saved programs</h1><div class="sub">Build one in a spreadsheet: <a href="templates/PPG-Program-Upload-Template.xlsx" download>blank template</a> · <a href="templates/PPG-Program-Upload-Example.xlsx" download>completed example</a>, then <b>Upload program</b>.</div></div><label class="btn" style="cursor:pointer" title="A spreadsheet made from the PPG Program Upload Template (.xlsx or .csv)">Upload program<input type="file" class="up-file" accept=".xlsx,.csv,.tsv,.txt" hidden></label><label class="btn ghost" style="cursor:pointer" title="A saved-programs .json file made by the TrueCoach program converter">Import programs file<input type="file" id="tplfile" accept=".json,application/json" hidden></label><button class="btn primary" data-act="tpl-new">+ New saved program</button></div>
     <div class="row filters"><input class="in grow" type="search" id="tpl-q" placeholder="Search saved programs" value="${esc(UI.tplQ || "")}" autocomplete="off" aria-label="Search saved programs"><span class="sub" id="tpl-count"></span></div>
     <div class="plist">${t.map((p) => `<div class="pitem panel" data-n="${esc(p.name.toLowerCase())}" style="flex-direction:column;align-items:stretch"><div class="row"><div class="grow"><b>${esc(p.name)}</b><div class="sub">${p.weeks} weeks · ${p.days.length} day${p.days.length === 1 ? "" : "s"}/week</div></div>
         <a class="btn small" href="#program-${p.id}" style="text-decoration:none">Edit</a><button class="btn small primary" data-act="cp-open" data-src="${p.id}">Copy workouts…</button><button class="btn small" data-act="sched-open" data-src="${p.id}">Assign to a client…</button><button class="btn small" data-act="prog-dup" data-id="${p.id}">Copy whole program…</button></div>
@@ -1601,6 +1601,9 @@ document.addEventListener("click", (ev) => {
     case "mg-keep": UI.merge.keep = t.dataset.id; mergeDefaults(); mergeRedraw(); break;
     case "mg-pick": UI.merge.pick[t.dataset.f] = t.dataset.id; mergeRedraw(); break;
     case "mg-go": mergeApply(); break;
+    case "up-go": upCreate(); break;
+    case "up-undo": { const L = UI.upLast; if (!L) break; const i = db.programs.findIndex((x) => x.id === L.id); if (i >= 0) db.programs.splice(i, 1);
+      for (const id of L.made) if (!exUses(id).length) delete db.custom[id]; UI.upLast = null; save(); location.hash = "#templates"; route(); toast("Upload undone."); break; }
     case "tc-open": tcOpen(t.dataset.c); break;
     case "tc-reset": UI.tc.log = null; tcRedraw(); break;
     case "tc-all": UI.tcAll = !UI.tcAll; tcRedraw(); break;
@@ -1778,6 +1781,8 @@ document.addEventListener("input", (ev) => {
   }
 });
 document.addEventListener("change", (ev) => {
+  if (ev.target.classList && ev.target.classList.contains("up-file") && ev.target.files[0]) { const f = ev.target.files[0]; ev.target.value = ""; upLoad(f); return; }
+  if (ev.target.classList && ev.target.classList.contains("up-m") && UI.up) { const v = ev.target.value.trim(), hit = allEx().find((x) => x.name === v); UI.up.map[ev.target.dataset.n] = hit ? hit.id : ""; if (v && !hit) toast("Not in the exercise list, so it’ll be added as a new exercise."); upRedraw(); return; }
   if (ev.target.id === "tc-file" && ev.target.files[0]) { ev.target.files[0].text().then(tcLoad); return; }
   if (ev.target.classList && ev.target.classList.contains("tc-m") && UI.tc) { const v = ev.target.value.trim(), hit = allEx().find((x) => x.name === v); UI.tc.map[ev.target.dataset.n] = hit ? hit.id : ""; if (v && !hit) toast("Not in the list, so it’ll be added as a new exercise."); UI.tcExOpen = true; tcRedraw(); return; }
   if (ev.target.classList && ev.target.classList.contains("wur-note")) { wurSet(ev.target.dataset.sig, { note: ev.target.value.trim() }); toast("Note saved."); return; }
@@ -2186,5 +2191,76 @@ async function tcRemove(cid, ids, made) {
   db.logs = db.logs.filter((l) => !gone.has(l.id));
   for (const id of made || []) if (!db.logs.some((l) => (l.exercises || []).some((e) => e.ex === id)) && !exUses(id).length) delete db.custom[id];
   save(); closeModal(); route(); toast(`Removed ${gone.size} imported workout${gone.size === 1 ? "" : "s"}.`);
+}
+/* ---- Upload program: the PPG Program Upload Template (.xlsx or .csv) → a saved program, after a preview ---- */
+const SH = window.PPSheet;
+function upMatch(name) {
+  const n = tcNorm(name); if (!n) return "";
+  const live = allEx().filter((x) => x.kind !== "question"), hit = live.find((x) => tcNorm(x.name) === n);
+  if (hit) return hit.id;
+  const gone = allEx(true).find((x) => x.deleted && x.mergedInto && tcNorm(x.name) === n); // merged away: use the exercise it was merged into
+  return gone && !exMeta(gone.mergedInto).deleted ? gone.mergedInto : "";
+}
+async function upLoad(file) {
+  let rows;
+  try {
+    if (/\.xlsx$/i.test(file.name)) {
+      const sheets = await SH.readXlsx(await file.arrayBuffer());
+      const sh = sheets.find((x) => tcNorm(x.name) === "program") || sheets[0]; if (!sh) throw new Error("empty");
+      rows = sh.rows;
+    } else if (/\.(xls|numbers|ods)$/i.test(file.name)) { toast("Save it as .xlsx or .csv first (File → Download → Microsoft Excel or CSV)."); return; }
+    else rows = SH.parseCSV(await file.text());
+  } catch (e) { toast("Couldn’t read that file. Upload the template as .xlsx or .csv."); return; }
+  const res = SH.readProgram(rows, P), map = {};
+  for (const n of res.exercises || []) if (!(n in map)) map[n] = upMatch(n);
+  UI.up = { file: file.name, res, map, open: {} };
+  openModal(`<div id="up-box">${upBodyHTML()}</div>`);
+}
+function upRedraw() { const el = $("#up-box"); if (el) keepScroll(() => { el.innerHTML = upBodyHTML(); }); }
+function upBodyHTML() {
+  const U = UI.up; if (!U) return ""; const { res } = U, pr = res.program;
+  const top = `<div class="row"><div class="grow"><div class="eyebrow">Upload program · ${esc(U.file)}</div><h2>${esc(pr && pr.name ? pr.name : "Check your spreadsheet")}</h2></div><button class="btn small ghost" data-act="modal-close">Close</button></div>`;
+  const list = (xs, cls) => `<ul class="up-list ${cls}">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+  if (res.errors.length) return `${top}<div class="up-bad"><b>${res.errors.length} thing${res.errors.length === 1 ? "" : "s"} to fix before this can be uploaded:</b>${list(res.errors, "")}</div>
+    ${res.warnings.length ? `<p class="sub"><b>Also check:</b></p>${list(res.warnings, "sub")}` : ""}
+    <p class="sub">Fix them in the spreadsheet, save, and upload it again. Nothing has been saved.</p>
+    <div class="row"><label class="btn primary" style="cursor:pointer">Upload the fixed file<input type="file" class="up-file" accept=".xlsx,.csv,.tsv,.txt" hidden></label></div>`;
+  const names = [...new Set(res.exercises)], miss = names.filter((n) => !U.map[n]), nEx = pr.days.reduce((a, d) => a + d.blocks.length, 0);
+  const unread = pr.days.flatMap((d) => d.blocks.flatMap((b) => (b.unread || []).map((u) => ({ ...u, ex: b.exName }))));
+  const wdName = (w) => (w == null ? "" : P.WEEKDAYS[w]);
+  return `${top}
+    <p><b>${pr.weeks} week${pr.weeks === 1 ? "" : "s"} · ${pr.days.length} day${pr.days.length === 1 ? "" : "s"} · ${nEx} exercise rows</b> <span class="sub">· ${pr.schedule === "flexible" ? "in order, any day" : "on days of the week"}${pr.startDate ? " · starts " + esc(dateLabel(pr.startDate)) : ""}</span></p>
+    ${res.warnings.length ? `<div class="up-warn"><b>Check ${res.warnings.length === 1 ? "this" : `these ${res.warnings.length}`}</b> (it can still be uploaded):${list(res.warnings, "")}</div>` : ""}
+    <details class="panel" ${miss.length ? "open" : ""}><summary><b>Exercises</b> <span class="sub">${names.length - miss.length} of ${names.length} found in your exercise list${miss.length ? `; <b>${miss.length} not found</b>` : ""}</span></summary>
+      ${miss.length ? `<p class="sub">Pick the exercise each one should be, or leave it blank to add it to the exercise list as a new exercise (equipment “other”; you can edit or merge it later on the Exercises page).</p>` : ""}
+      <datalist id="up-exlist">${allEx().filter((x) => x.kind !== "question").sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${esc(x.name)}">`).join("")}</datalist>
+      <div class="tc-map">${[...miss, ...names.filter((n) => U.map[n])].map((n) => `<div class="tc-row"><span><b>${esc(n)}</b>${U.map[n] ? "" : ` <span class="pill warn">not found</span>`}</span><span>→</span><input class="in up-m" list="up-exlist" data-n="${esc(n)}" value="${esc(U.map[n] ? exMeta(U.map[n]).name : "")}" placeholder="New exercise: ${esc(n)}"></div>`).join("")}</div>
+    </details>
+    ${unread.length ? `<details class="panel"><summary><b>${unread.length} week cell${unread.length === 1 ? "" : "s"} shown to clients as written</b> <span class="sub">the app can’t read sets from them, so clients log their own sets</span></summary>
+      ${list(unread.map((u) => `${u.ref} · ${u.ex}, week ${u.w}: “${u.text}”${u.bits && u.bits.length ? ` (not understood: ${u.bits.map((x) => `“${x}”`).join(", ")})` : ""}`), "sub")}</details>` : ""}
+    <h3>Preview</h3>
+    ${pr.days.map((d, di) => { const labels = groupLabels(d.blocks); return `<div class="up-day"><div class="row"><b class="grow">Day ${di + 1} · ${esc(d.name)}</b><span class="sub">${esc(wdName(d.weekday) || (pr.schedule === "weekly" ? "weekday picked automatically" : ""))}</span></div>
+      ${d.warmup ? `<div class="sub"><b>Warm-up:</b> ${esc(d.warmup)}</div>` : ""}${d.note ? `<div class="sub"><b>Note:</b> ${esc(d.note)}</div>` : ""}${d.cooldown ? `<div class="sub"><b>Cool-down:</b> ${esc(d.cooldown)}</div>` : ""}
+      <div class="up-grid" style="grid-template-columns:minmax(150px,1.4fr) repeat(${Math.min(pr.weeks, 4)},minmax(90px,1fr))"><span class="sub">Exercise</span>${Array.from({ length: Math.min(pr.weeks, 4) }, (_, w) => `<span class="sub">Week ${w + 1}</span>`).join("")}
+      ${d.blocks.map((b, bi) => `<span>${labels[bi] ? `<span class="glabel">${esc(labels[bi].label)}</span> ` : ""}${esc(U.map[b.exName] ? exMeta(U.map[b.exName]).name : b.exName)}${b.rest ? ` <span class="sub">· rest ${P.mmss(b.rest)}</span>` : ""}${b.format ? ` <span class="sub">· ${esc(P.formatText(b.format))}</span>` : ""}${b.warmupSets ? ` <span class="sub">· warm-up sets${b.warmup ? " " + esc(b.warmup) : ""}</span>` : ""}${b.note ? `<br><span class="sub">${esc(b.note)}</span>` : ""}</span>${b.weeks.slice(0, 4).map((c, w) => `<span class="up-cell${(b.unread || []).some((u) => u.w === w + 1) ? " raw" : ""}">${esc(c) || `<span class="sub">–</span>`}</span>`).join("")}`).join("")}</div></div>`; }).join("")}
+    ${pr.weeks > 4 ? `<p class="sub">Weeks 5–${pr.weeks} aren’t shown here; you’ll see every week in the program editor after uploading.</p>` : ""}
+    <div class="row" style="margin-top:12px"><label class="btn ghost" style="cursor:pointer">Pick another file<input type="file" class="up-file" accept=".xlsx,.csv,.tsv,.txt" hidden></label><span class="grow"></span><button class="btn primary" data-act="up-go">Create saved program</button></div>`;
+}
+function upCreate() {
+  const U = UI.up, pr = U.res.program, made = [];
+  const idFor = (name, fields) => {
+    if (U.map[name]) return U.map[name];
+    let id = "c_" + name.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 30) + "_" + Math.random().toString(36).slice(2, 5);
+    db.custom[id] = { id, name, muscle: "Other", kind: "other", track: "wr", fields: fields || ["w", "r"] }; made.push(id); U.map[name] = id; return id;
+  };
+  const p = { v: 2, id: pid(), clientId: null, template: true, coach: me().name, name: pr.name, weeks: pr.weeks, schedule: pr.schedule, startDate: pr.startDate || nextMonday(), notes: "", weekNotes: pr.weekNotes || [],
+    days: pr.days.map((d) => ({ id: uid("d"), name: d.name, weekday: d.weekday, note: d.note, warmup: d.warmup, cooldown: d.cooldown, blocks: d.blocks.map((b) => {
+      const ex = idFor(b.exName, b.fields), c = db.custom[ex] || {}, fields = b.fields && b.fields.join() !== defaultFields(ex).join() ? b.fields : null;
+      return { id: uid("b"), ex, group: b.group, rest: b.rest, note: b.note, video: b.video || c.video || "", fields, format: b.format, warmupSets: b.warmupSets, ...(b.warmup ? { warmup: b.warmup } : {}), weeks: b.weeks.slice() };
+    }) })) };
+  if (!p.weekNotes.some(Boolean)) p.weekNotes = [];
+  db.programs.push(p); save(); closeModal(); UI.up = null; UI.day = 0; UI.upLast = { id: p.id, made };
+  location.hash = "#program-" + p.id;
+  toast(`Created “${p.name}”${made.length ? ` and added ${made.length} new exercise${made.length === 1 ? "" : "s"}` : ""}. Check it below.`, { act: "up-undo", label: "Undo" });
 }
 })();
